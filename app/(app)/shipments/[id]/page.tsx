@@ -1,0 +1,131 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { prisma } from "@/lib/db";
+import { requireEmail } from "@/lib/session";
+import { getSteps, progress, DIRECTION_LABEL, MODE_LABEL } from "@/lib/process";
+import { fmtDate, usd, daysBetween } from "@/lib/format";
+import { logisticsCost } from "@/lib/calc";
+import CostTable from "@/components/CostTable";
+import ConfirmButton from "@/components/ConfirmButton";
+import { toggleStep, toggleDocument, addDocument, removeDocument, deleteShipment } from "../actions";
+
+export default async function ShipmentPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const email = await requireEmail();
+  const s = await prisma.shipment.findFirst({
+    where: { id, userEmail: email },
+    include: { documents: { orderBy: { sortOrder: "asc" } } },
+  });
+  if (!s) notFound();
+
+  const steps = getSteps(s.direction, s.mode);
+  const p = progress(s.completedSteps, steps.length);
+  const got = s.documents.filter((d) => d.received).length;
+  let arrival: { text: string; cls: string } | null = null;
+  if (s.actualArrival && s.eta) {
+    const late = daysBetween(s.eta, s.actualArrival);
+    arrival = late <= 0 ? { text: "Đúng hạn", cls: "ok" } : { text: `Trễ ${late} ngày`, cls: "bad" };
+  }
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <div className="small"><Link href="/shipments">← Lô hàng</Link></div>
+          <h1>{s.code} {s.isSample && <span className="badge warn">Dữ liệu mẫu</span>}</h1>
+          <div>
+            <span className={`badge ${s.direction === "IMPORT" ? "imp" : "exp"}`}>{DIRECTION_LABEL[s.direction]}</span>{" "}
+            <span className="small">{s.mode === "SEA" ? "🚢" : "✈️"} {MODE_LABEL[s.mode]} · {s.incoterm} · {s.origin || "—"} → {s.destination || "—"}</span>
+          </div>
+        </div>
+        <div className="inline">
+          <Link className="btn ghost" href={`/shipments/${s.id}/edit`}>Sửa</Link>
+          <form action={deleteShipment.bind(null, s.id)}>
+            <ConfirmButton className="btn danger" message={`Xóa lô hàng ${s.code}?`}>Xóa</ConfirmButton>
+          </form>
+        </div>
+      </div>
+
+      <div className="grid g4" style={{ marginBottom: 16 }}>
+        <div className="card kpi"><div className="l">Tiến độ</div><div className="v">{p.pct}%</div><div className="small muted">{p.label} · {p.done}/{p.total} bước</div></div>
+        <div className="card kpi"><div className="l">Chứng từ đã có</div><div className="v">{got}/{s.documents.length}</div></div>
+        <div className="card kpi"><div className="l">ETD → ETA</div><div className="v" style={{ fontSize: 18 }}>{fmtDate(s.etd)} → {fmtDate(s.eta)}</div>{arrival && <span className={`badge ${arrival.cls}`}>{arrival.text} ({fmtDate(s.actualArrival)})</span>}</div>
+        <div className="card kpi"><div className="l">Chi phí logistics</div><div className="v">{usd(logisticsCost(s))}</div><div className="small muted">Cước + bảo hiểm + chi phí khác</div></div>
+      </div>
+
+      <div className="grid g2">
+        <div className="card">
+          <h2>Quy trình {DIRECTION_LABEL[s.direction].toLowerCase()} – {MODE_LABEL[s.mode].toLowerCase()}</h2>
+          <p className="small muted">Bấm vào một bước để đánh dấu hoàn thành.</p>
+          <ol className="steps">
+            {steps.map((t, i) => {
+              const done = s.completedSteps.includes(i + 1);
+              return (
+                <li key={i}>
+                  <form action={toggleStep.bind(null, s.id, i + 1)}>
+                    <button className={`step ${done ? "done" : ""}`} type="submit">
+                      <span className="n">{done ? "✓" : i + 1}</span><span className="txt">{t}</span>
+                    </button>
+                  </form>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+
+        <div className="grid" style={{ alignContent: "start" }}>
+          <div className="card">
+            <h2>Checklist chứng từ</h2>
+            <ul className="docs">
+              {s.documents.map((d) => (
+                <li key={d.id}>
+                  <form action={toggleDocument.bind(null, s.id, d.id)} style={{ flex: 1 }}>
+                    <button className={`doc ${d.received ? "on" : ""}`} type="submit">
+                      <span className="box">{d.received ? "✓" : ""}</span>{d.name}
+                    </button>
+                  </form>
+                  <form action={removeDocument.bind(null, s.id, d.id)}>
+                    <ConfirmButton className="x" message={`Xóa "${d.name}" khỏi checklist?`}>×</ConfirmButton>
+                  </form>
+                </li>
+              ))}
+            </ul>
+            <form action={addDocument.bind(null, s.id)} className="inline" style={{ marginTop: 12 }}>
+              <input name="name" placeholder="Thêm chứng từ (VD: Giấy chứng nhận kiểm dịch)" required />
+              <button className="btn ghost" type="submit">Thêm</button>
+            </form>
+          </div>
+
+          <div className="card">
+            <h2>Thông tin lô hàng</h2>
+            <dl className="dl">
+              <dt>Đối tác</dt><dd>{s.partner || "—"}</dd>
+              <dt>Hàng hóa</dt><dd>{s.cargo || "—"}</dd>
+              <dt>Mã HS</dt><dd>{s.hsCode || "—"}</dd>
+              <dt>Container / trọng lượng</dt><dd>{s.equipment || "—"}</dd>
+              <dt>Ghi chú</dt><dd style={{ whiteSpace: "pre-wrap" }}>{s.notes || "—"}</dd>
+            </dl>
+          </div>
+        </div>
+      </div>
+
+      <div className="card" style={{ marginTop: 16 }}>
+        <h2>{s.direction === "IMPORT" ? "Thuế và chi phí nhập khẩu (ước tính)" : "Chi phí lô hàng xuất khẩu"}</h2>
+        {s.direction === "IMPORT" ? (
+          <CostTable input={s} exchangeRate={s.exchangeRate} />
+        ) : (
+          <table className="t">
+            <tbody>
+              <tr><td>Giá trị hóa đơn ({s.incoterm})</td><td className="num">{usd(s.invoiceValue)}</td></tr>
+              <tr><td>Cước vận tải quốc tế</td><td className="num">{usd(s.freight)}</td></tr>
+              <tr><td>Phí bảo hiểm</td><td className="num">{usd(s.insurance)}</td></tr>
+              <tr><td>Chi phí khác</td><td className="num">{usd(s.otherCosts)}</td></tr>
+              <tr className="total"><td>Tổng chi phí logistics</td><td className="num">{usd(logisticsCost(s))}</td></tr>
+              <tr><td>Chi phí logistics / giá trị hàng</td><td className="num">{s.invoiceValue ? ((logisticsCost(s) / s.invoiceValue) * 100).toFixed(1) + "%" : "—"}</td></tr>
+            </tbody>
+          </table>
+        )}
+      </div>
+    </>
+  );
+}

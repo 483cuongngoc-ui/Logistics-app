@@ -1,0 +1,50 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Shipment {
+  id             String     @id @default(cuid())
+  userEmail      String
+  code           String
+  direction      String     // IMPORT | EXPORT
+  mode           String     // SEA | AIR
+  incoterm       String     @default("FOB")
+  origin         String     @default("")
+  destination    String     @default("")
+  partner        String     @default("")
+  cargo          String     @default("")
+  hsCode         String     @default("")
+  equipment      String     @default("") // vd: 2x40HC, 350 kg
+  etd            DateTime?
+  eta            DateTime?
+  actualArrival  DateTime?
+  invoiceValue   Float      @default(0) // USD
+  freight        Float      @default(0) // USD
+  insurance      Float      @default(0) // USD
+  otherCosts     Float      @default(0) // USD: local charges, trucking...
+  dutyRate       Float      @default(0) // %
+  vatRate        Float      @default(10) // %
+  exchangeRate   Float      @default(0) // VND / USD
+  notes          String     @default("")
+  completedSteps Int[]      @default([])
+  isSample       Boolean    @default(false)
+  documents      Document[]
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  @@index([userEmail])
+}
+
+model Document {
+  id         String   @id @default(cuid())
+  shipmentId String
+  shipment   Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  name       String
+  received   Boolean  @default(false)
+  sortOrder  Int      @default(0)
+}

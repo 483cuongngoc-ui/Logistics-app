@@ -1,0 +1,36 @@
+// Dữ liệu mẫu (GIẢ ĐỊNH) để thử dashboard. Ngày tính tương đối so với hôm nay.
+const day = 86400000;
+const d = (offset: number) => {
+  const t = new Date(Date.now() + offset * day);
+  return new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate()));
+};
+const range = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
+
+export function sampleShipments() {
+  return [
+    {
+      docsReceived: 11,
+      data: { code: "MAU-NK-001", direction: "IMPORT", mode: "SEA", incoterm: "FOB", origin: "Thượng Hải (CNSHA)", destination: "Cát Lái (VNCLI)", partner: "Công ty A (Trung Quốc)", cargo: "Linh kiện điện tử", hsCode: "8536.69", equipment: "1x40HC", etd: d(-130), eta: d(-122), actualArrival: d(-123), invoiceValue: 20000, freight: 1200, insurance: 30, otherCosts: 450, dutyRate: 10, vatRate: 10, exchangeRate: 25000, notes: "Số liệu giả định", completedSteps: range(16) },
+    },
+    {
+      docsReceived: 11,
+      data: { code: "MAU-NK-002", direction: "IMPORT", mode: "AIR", incoterm: "FCA", origin: "Incheon (ICN)", destination: "Tân Sơn Nhất (SGN)", partner: "Công ty B (Hàn Quốc)", cargo: "Mỹ phẩm", hsCode: "3304.99", equipment: "320 kg", etd: d(-95), eta: d(-94), actualArrival: d(-94), invoiceValue: 15000, freight: 1100, insurance: 25, otherCosts: 180, dutyRate: 20, vatRate: 10, exchangeRate: 25000, notes: "Số liệu giả định", completedSteps: range(16) },
+    },
+    {
+      docsReceived: 9,
+      data: { code: "MAU-XK-001", direction: "EXPORT", mode: "SEA", incoterm: "CIF", origin: "Cái Mép (VNCMT)", destination: "Rotterdam (NLRTM)", partner: "Công ty C (Hà Lan)", cargo: "Cà phê Robusta", hsCode: "0901.11", equipment: "2x20DC", etd: d(-65), eta: d(-35), actualArrival: d(-31), invoiceValue: 48000, freight: 3600, insurance: 60, otherCosts: 520, dutyRate: 0, vatRate: 0, exchangeRate: 25000, notes: "Số liệu giả định", completedSteps: range(12) },
+    },
+    {
+      docsReceived: 6,
+      data: { code: "MAU-NK-003", direction: "IMPORT", mode: "SEA", incoterm: "CIF", origin: "Laem Chabang (THLCH)", destination: "Cát Lái (VNCLI)", partner: "Công ty D (Thái Lan)", cargo: "Nhựa nguyên sinh", hsCode: "3901.10", equipment: "2x40DC", etd: d(-8), eta: d(3), actualArrival: null, invoiceValue: 32000, freight: 900, insurance: 40, otherCosts: 600, dutyRate: 0, vatRate: 10, exchangeRate: 25000, notes: "Số liệu giả định – C/O form D hưởng thuế 0%", completedSteps: range(8) },
+    },
+    {
+      docsReceived: 3,
+      data: { code: "MAU-XK-002", direction: "EXPORT", mode: "AIR", incoterm: "FCA", origin: "Nội Bài (HAN)", destination: "Narita (NRT)", partner: "Công ty E (Nhật Bản)", cargo: "Hàng may mặc", hsCode: "6205.20", equipment: "540 kg", etd: d(5), eta: d(6), actualArrival: null, invoiceValue: 22000, freight: 0, insurance: 0, otherCosts: 150, dutyRate: 0, vatRate: 0, exchangeRate: 25000, notes: "Số liệu giả định", completedSteps: range(4) },
+    },
+    {
+      docsReceived: 10,
+      data: { code: "MAU-NK-004", direction: "IMPORT", mode: "SEA", incoterm: "CFR", origin: "Busan (KRPUS)", destination: "Hải Phòng (VNHPH)", partner: "Công ty F (Hàn Quốc)", cargo: "Thép cuộn", hsCode: "7208.39", equipment: "3x20DC", etd: d(-40), eta: d(-33), actualArrival: d(-29), invoiceValue: 41000, freight: 1500, insurance: 55, otherCosts: 700, dutyRate: 5, vatRate: 10, exchangeRate: 25000, notes: "Số liệu giả định", completedSteps: range(16) },
+    },
+  ];
+}
