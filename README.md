@@ -18,8 +18,10 @@ Công nghệ: Next.js 15, Auth.js (NextAuth v5) với Google, Prisma 6, PostgreS
 ### Bước 1. Tạo cơ sở dữ liệu PostgreSQL trên Neon
 1. Vào https://neon.tech, đăng ký bằng tài khoản Google.
 2. Tạo project mới (Region: chọn Singapore cho gần Việt Nam).
-3. Ở màn hình Dashboard, bấm **Connect**, sao chép chuỗi kết nối dạng
-   `postgresql://...neon.tech/neondb?sslmode=require`. Đây là `DATABASE_URL`.
+3. Ở màn hình Dashboard, bấm **Connect**, tắt **Connection pooling**, bấm **Show password** rồi sao chép
+   chuỗi kết nối dạng `postgresql://...neon.tech/neondb?sslmode=require`. Đây là `DATABASE_URL`.
+4. **Tạo bảng:** mở **SQL Editor** trong Neon, dán toàn bộ nội dung file
+   [`prisma/setup.sql`](prisma/setup.sql) rồi bấm **Run** (chỉ cần chạy 1 lần).
 
 ### Bước 2. Đưa mã nguồn lên GitHub
 1. Tạo repository mới trên https://github.com/new (ví dụ `logistics-app`, để Private).
@@ -35,7 +37,6 @@ Công nghệ: Next.js 15, Auth.js (NextAuth v5) với Google, Prisma 6, PostgreS
    | `AUTH_GOOGLE_ID` | điền sau ở Bước 4 |
    | `AUTH_GOOGLE_SECRET` | điền sau ở Bước 4 |
 3. Bấm **Deploy**. Ghi lại địa chỉ app, ví dụ `https://logistics-app-abc.vercel.app`.
-   Lần build đầu sẽ tự tạo các bảng trong cơ sở dữ liệu.
 
 ### Bước 4. Tạo mã đăng nhập Google (OAuth)
 1. Vào https://console.cloud.google.com, tạo project mới (ví dụ "Logistics Hub").
@@ -62,7 +63,7 @@ Cần Node.js 20 trở lên.
 ```bash
 npm install
 cp .env.example .env      # rồi điền DATABASE_URL, AUTH_SECRET, AUTH_GOOGLE_ID, AUTH_GOOGLE_SECRET
-npm run db:push           # tạo bảng
+npm run db:push           # tạo bảng (hoặc chạy prisma/setup.sql)
 npm run dev               # mở http://localhost:3000
 ```
 Muốn thử ngay không cần Google: thêm `AUTH_DEV_LOGIN=1` vào `.env`, trang đăng nhập sẽ có ô nhập email.
