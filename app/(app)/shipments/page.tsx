@@ -32,6 +32,7 @@ export default async function ShipmentsPage({ searchParams }: { searchParams: Pr
             // Thẻ <a> thường (không dùng Link) để trình duyệt tải file.
             <a className="btn ghost" href={`/api/export?${new URLSearchParams({ q, direction, mode })}`}>⬇ Xuất Excel</a>
           )}
+          <Link className="btn ghost" href="/shipments/import">⬆ Nhập Excel</Link>
           <Link className="btn" href="/shipments/new">+ Tạo lô hàng</Link>
         </div>
       </div>

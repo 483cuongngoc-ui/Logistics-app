@@ -7,6 +7,7 @@ import { usd, fmtDate, daysBetween } from "@/lib/format";
 import { createSampleData, deleteSampleData } from "../shipments/actions";
 import ConfirmButton from "@/components/ConfirmButton";
 import { groupCost, routeOf, type GroupRow } from "@/lib/reports";
+import { freeTimeStatus, DEFAULT_FREE } from "@/lib/demdet";
 
 function CostTable({ rows }: { rows: GroupRow[] }) {
   const top = rows.slice(0, 6);
@@ -42,8 +43,17 @@ function Bars({ rows, fmt }: { rows: { label: string; value: number }[]; fmt: (n
   );
 }
 
-export default async function Dashboard() {
+const LBL = { display: "flex", flexDirection: "row", alignItems: "center", gap: 6, margin: 0, whiteSpace: "nowrap" } as const;
+
+const clampInt = (v: string | undefined, def: number, max: number) => {
+  const n = parseInt(v ?? "", 10);
+  return Number.isFinite(n) && n >= 0 && n <= max ? n : def;
+};
+
+export default async function Dashboard({ searchParams }: { searchParams: Promise<{ free?: string; freeAir?: string; warn?: string }> }) {
   const email = await requireEmail();
+  const sp = await searchParams;
+  const opt = { sea: clampInt(sp.free, DEFAULT_FREE.sea, 90), air: clampInt(sp.freeAir, DEFAULT_FREE.air, 30), warn: clampInt(sp.warn, DEFAULT_FREE.warn, 30) };
   const list = await prisma.shipment.findMany({ where: { userEmail: email }, include: { documents: { select: { received: true } } } });
 
   if (list.length === 0) {
@@ -98,6 +108,9 @@ export default async function Dashboard() {
   const upcoming = list
     .filter((s) => s.eta && !s.actualArrival && daysBetween(today, s.eta) >= -3 && daysBetween(today, s.eta) <= 14)
     .sort((a, b) => a.eta!.getTime() - b.eta!.getTime());
+  const freeTime = freeTimeStatus(list, opt, today);
+  const overdue = freeTime.filter((x) => x.level === "bad").length;
+  const nearDue = freeTime.filter((x) => x.level === "warn").length;
 
   return (
     <>
@@ -127,6 +140,49 @@ export default async function Dashboard() {
           <h3 className="muted small" style={{ marginTop: 14 }}>Theo chiều hàng</h3>
           <Bars rows={byDir} fmt={(n) => `${n} lô`} />
         </div>
+      </div>
+
+      <div className="card" style={{ marginTop: 16 }} id="demdet">
+        <div className="page-head" style={{ marginBottom: 8 }}>
+          <div>
+            <h2 style={{ margin: 0 }}>Cảnh báo hạn DEM/DET và lưu kho</h2>
+            <p className="small muted" style={{ margin: "4px 0 0" }}>
+              Lô hàng nhập đã đến nhưng chưa trả container rỗng (đường biển) hoặc chưa nhận hàng khỏi kho (hàng không).
+              {" "}{overdue > 0 && <span className="badge bad">{overdue} lô quá hạn</span>}{" "}{nearDue > 0 && <span className="badge warn">{nearDue} lô sắp hết hạn</span>}
+            </p>
+          </div>
+          <form className="small" action="/dashboard#demdet" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
+            <label style={LBL}>Free time biển <input name="free" type="number" min="0" max="90" defaultValue={opt.sea} style={{ width: 64, padding: "4px 6px" }} /> ngày</label>
+            <label style={LBL}>Kho hàng không <input name="freeAir" type="number" min="0" max="30" defaultValue={opt.air} style={{ width: 56, padding: "4px 6px" }} /> ngày</label>
+            <label style={LBL}>Báo trước <input name="warn" type="number" min="0" max="30" defaultValue={opt.warn} style={{ width: 56, padding: "4px 6px" }} /> ngày</label>
+            <button className="btn ghost sm" type="submit">Áp dụng</button>
+          </form>
+        </div>
+        {freeTime.length === 0 ? <p className="muted">Không có lô hàng nhập nào đang tính thời gian miễn phí.</p> : (
+          <div style={{ overflowX: "auto" }}>
+            <table className="t">
+              <thead><tr><th>Lô hàng</th><th>Giai đoạn</th><th>Ngày đến</th><th className="num">Free time</th><th className="num">Đã dùng</th><th>Hạn cuối</th><th>Trạng thái</th></tr></thead>
+              <tbody>
+                {freeTime.map((x) => (
+                  <tr key={x.s.id}>
+                    <td><Link href={`/shipments/${x.s.id}`}>{x.s.code}</Link><div className="small muted">{x.s.destination}</div></td>
+                    <td className="small">{x.phase}</td>
+                    <td className="small">{fmtDate(x.start)}{x.estimated && <div className="muted">(theo ETA)</div>}</td>
+                    <td className="small num">{x.free} ngày{x.custom && <div className="muted">(theo ghi chú)</div>}</td>
+                    <td className="small num">{x.used} ngày</td>
+                    <td className="small">{fmtDate(x.deadline)}</td>
+                    <td><span className={`badge ${x.level}`}>{x.left < 0 ? `Quá hạn ${-x.left} ngày` : x.left === 0 ? "Hết hạn hôm nay" : `Còn ${x.left} ngày`}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="small muted" style={{ marginTop: 8 }}>
+          Free time mặc định ({DEFAULT_FREE.sea} ngày biển, {DEFAULT_FREE.air} ngày kho hàng không) là số liệu giả định: số thật tùy hãng tàu, hợp đồng và cảng/kho.
+          Đặt riêng cho từng lô bằng cách ghi “Free time: 14” vào Ghi chú. Ngày đến tính là ngày thứ nhất. Đánh dấu bước “Trả container rỗng” (biển) hoặc
+          “Thông quan, nhận hàng” (hàng không) là xong để tắt cảnh báo.
+        </p>
       </div>
 
       <div className="card" style={{ marginTop: 16 }}>

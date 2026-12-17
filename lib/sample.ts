@@ -32,5 +32,14 @@ export function sampleShipments() {
       docsReceived: 10,
       data: { code: "MAU-NK-004", direction: "IMPORT", mode: "SEA", incoterm: "CFR", origin: "Busan (KRPUS)", destination: "Hải Phòng (VNHPH)", partner: "Công ty F (Hàn Quốc)", cargo: "Thép cuộn", hsCode: "7208.39", equipment: "3x20DC", etd: d(-40), eta: d(-33), actualArrival: d(-29), invoiceValue: 41000, freight: 1500, insurance: 55, otherCosts: 700, dutyRate: 5, vatRate: 10, exchangeRate: 25000, notes: "Số liệu giả định", completedSteps: range(16) },
     },
+    {
+      // Đã đến cảng nhưng chưa lấy hàng: minh họa cảnh báo DEM/DET trên Dashboard.
+      docsReceived: 8,
+      data: { code: "MAU-NK-005", direction: "IMPORT", mode: "SEA", incoterm: "FOB", origin: "Ningbo (CNNGB)", destination: "Cát Lái (VNCLI)", partner: "Công ty G (Trung Quốc)", cargo: "Đồ gia dụng", hsCode: "7323.93", equipment: "1x40HC", etd: d(-14), eta: d(-7), actualArrival: d(-6), invoiceValue: 26000, freight: 1300, insurance: 35, otherCosts: 480, dutyRate: 20, vatRate: 10, exchangeRate: 25000, notes: "Số liệu giả định – Free time: 5", completedSteps: range(11) },
+    },
+    {
+      docsReceived: 8,
+      data: { code: "MAU-NK-006", direction: "IMPORT", mode: "AIR", incoterm: "FCA", origin: "Frankfurt (FRA)", destination: "Tân Sơn Nhất (SGN)", partner: "Công ty H (Đức)", cargo: "Thiết bị đo lường", hsCode: "9031.80", equipment: "85 kg", etd: d(-2), eta: d(-1), actualArrival: d(-1), invoiceValue: 18000, freight: 950, insurance: 30, otherCosts: 120, dutyRate: 0, vatRate: 10, exchangeRate: 25000, notes: "Số liệu giả định", completedSteps: range(10) },
+    },
   ];
 }

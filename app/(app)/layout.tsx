@@ -13,7 +13,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <nav>
             <Link href="/dashboard">Dashboard</Link>
             <Link href="/shipments">Lô hàng</Link>
-            <Link href="/calculator">Tính thuế</Link>
+            <Link href="/calculator">Tính toán</Link>
           </nav>
           <div className="user">
             {s.user.image && <img src={s.user.image} alt="" referrerPolicy="no-referrer" />}
