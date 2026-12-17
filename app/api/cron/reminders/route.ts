@@ -4,8 +4,8 @@ import { buildAlert, canSend, sendMail } from "@/lib/mail";
 export const dynamic = "force-dynamic";
 
 /**
- * Gửi email nhắc free time mỗi sáng (Vercel Cron gọi theo lịch trong vercel.json).
- * Vercel tự gửi header Authorization: Bearer <CRON_SECRET> khi biến CRON_SECRET được đặt.
+ * Gửi email nhắc free time mỗi sáng (GitHub Actions gọi theo lịch trong .github/workflows/reminders.yml).
+ * Bên gọi phải gửi header Authorization: Bearer <CRON_SECRET>.
  */
 export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET;
