@@ -27,7 +27,13 @@ export default async function ShipmentsPage({ searchParams }: { searchParams: Pr
           <h1>Lô hàng</h1>
           <p className="muted">{list.length} lô hàng</p>
         </div>
-        <Link className="btn" href="/shipments/new">+ Tạo lô hàng</Link>
+        <div className="inline">
+          {list.length > 0 && (
+            // Thẻ <a> thường (không dùng Link) để trình duyệt tải file.
+            <a className="btn ghost" href={`/api/export?${new URLSearchParams({ q, direction, mode })}`}>⬇ Xuất Excel</a>
+          )}
+          <Link className="btn" href="/shipments/new">+ Tạo lô hàng</Link>
+        </div>
       </div>
       <form className="toolbar" style={{ marginBottom: 16 }}>
         <input name="q" defaultValue={q} placeholder="Tìm mã, đối tác, hàng hóa, cảng…" />

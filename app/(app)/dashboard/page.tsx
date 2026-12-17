@@ -6,6 +6,26 @@ import { logisticsCost } from "@/lib/calc";
 import { usd, fmtDate, daysBetween } from "@/lib/format";
 import { createSampleData, deleteSampleData } from "../shipments/actions";
 import ConfirmButton from "@/components/ConfirmButton";
+import { groupCost, routeOf, type GroupRow } from "@/lib/reports";
+
+function CostTable({ rows }: { rows: GroupRow[] }) {
+  const top = rows.slice(0, 6);
+  return (
+    <table className="t">
+      <thead><tr><th>Nhóm</th><th>Lô</th><th className="num">Chi phí</th><th className="num">% giá trị</th></tr></thead>
+      <tbody>
+        {top.map((g) => (
+          <tr key={g.label}>
+            <td className="small">{g.label}</td>
+            <td className="small">{g.count}</td>
+            <td className="small num">{usd(g.cost)}</td>
+            <td className="small num"><span className={`badge ${g.ratio > 10 ? "warn" : ""}`}>{g.ratio.toFixed(1)}%</span></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
 
 function Bars({ rows, fmt }: { rows: { label: string; value: number }[]; fmt: (n: number) => string }) {
   const max = Math.max(1, ...rows.map((r) => r.value));
@@ -71,6 +91,9 @@ export default async function Dashboard() {
     { label: "Nhập khẩu", value: list.filter((s) => s.direction === "IMPORT").length },
     { label: "Xuất khẩu", value: list.filter((s) => s.direction === "EXPORT").length },
   ];
+  const byRoute = groupCost(list, routeOf);
+  const byPartner = groupCost(list, (s) => s.partner);
+  const byIncoterm = groupCost(list, (s) => s.incoterm);
   const today = new Date();
   const upcoming = list
     .filter((s) => s.eta && !s.actualArrival && daysBetween(today, s.eta) >= -3 && daysBetween(today, s.eta) <= 14)
@@ -103,6 +126,19 @@ export default async function Dashboard() {
           <Bars rows={byMode} fmt={(n) => `${n} lô`} />
           <h3 className="muted small" style={{ marginTop: 14 }}>Theo chiều hàng</h3>
           <Bars rows={byDir} fmt={(n) => `${n} lô`} />
+        </div>
+      </div>
+
+      <div className="card" style={{ marginTop: 16 }}>
+        <div className="page-head" style={{ marginBottom: 8 }}>
+          <h2 style={{ margin: 0 }}>Phân tích chi phí logistics</h2>
+          <a className="btn ghost" href="/api/export">⬇ Xuất Excel</a>
+        </div>
+        <p className="small muted">Chi phí logistics = cước + bảo hiểm + chi phí khác. Tỷ lệ trên 10% giá trị hàng được đánh dấu vàng để xem lại.</p>
+        <div className="grid g3">
+          <div><h3 className="small muted">Theo tuyến</h3><CostTable rows={byRoute} /></div>
+          <div><h3 className="small muted">Theo đối tác</h3><CostTable rows={byPartner} /></div>
+          <div><h3 className="small muted">Theo Incoterm</h3><CostTable rows={byIncoterm} /></div>
         </div>
       </div>
 
