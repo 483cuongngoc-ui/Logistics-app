@@ -14,8 +14,9 @@ export default async function Home() {
         <ul className="features">
           <li>Theo dõi tiến độ lô hàng theo từng bước quy trình</li>
           <li>Checklist chứng từ: Invoice, Packing List, B/L, AWB, C/O…</li>
-          <li>Tính trị giá tính thuế, thuế nhập khẩu, thuế GTGT</li>
-          <li>Dashboard KPI: chi phí, tỷ lệ đúng hạn, lead time</li>
+          <li>Tính thuế nhập khẩu, thuế GTGT và cước hàng không</li>
+          <li>Dashboard KPI, cảnh báo hạn DEM/DET và lưu kho</li>
+          <li>Nhập và xuất danh sách lô hàng bằng Excel</li>
         </ul>
         <form
           action={async () => {

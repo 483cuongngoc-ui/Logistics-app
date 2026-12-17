@@ -62,9 +62,29 @@ function refresh(id?: string) {
   if (id) revalidatePath(`/shipments/${id}`);
 }
 
-export async function createShipment(f: FormData) {
+export interface FormState { error: string; values: Record<string, string>; n: number }
+
+/** Kiểm tra trước khi lưu; trả lại lỗi kèm dữ liệu đã nhập để người dùng không phải gõ lại. */
+async function validate(email: string, data: ReturnType<typeof parse>, f: FormData, prev: FormState | null, id?: string): Promise<FormState | null> {
+  const errors: string[] = [];
+  const dup = await prisma.shipment.findFirst({
+    where: { userEmail: email, code: { equals: data.code, mode: "insensitive" }, ...(id ? { NOT: { id } } : {}) },
+    select: { id: true },
+  });
+  if (dup) errors.push(`Mã lô “${data.code}” đã tồn tại. Hãy dùng mã khác.`);
+  if (data.etd && data.eta && data.eta < data.etd) errors.push("ETA (dự kiến đến) không được trước ETD (dự kiến đi).");
+  if (data.etd && data.actualArrival && data.actualArrival < data.etd) errors.push("Ngày đến thực tế không được trước ETD.");
+  if (!errors.length) return null;
+  const values: Record<string, string> = {};
+  f.forEach((v, k) => { if (typeof v === "string") values[k] = v; });
+  return { error: errors.join(" "), values, n: (prev?.n ?? 0) + 1 };
+}
+
+export async function createShipment(prev: FormState | null, f: FormData): Promise<FormState | null> {
   const email = await requireEmail();
   const data = parse(f);
+  const bad = await validate(email, data, f, prev);
+  if (bad) return bad;
   const s = await prisma.shipment.create({
     data: {
       ...data,
@@ -78,10 +98,13 @@ export async function createShipment(f: FormData) {
   redirect(`/shipments/${s.id}`);
 }
 
-export async function updateShipment(id: string, f: FormData) {
+export async function updateShipment(id: string, prev: FormState | null, f: FormData): Promise<FormState | null> {
   const email = await requireEmail();
   await owned(id, email);
-  await prisma.shipment.update({ where: { id }, data: parse(f) });
+  const data = parse(f);
+  const bad = await validate(email, data, f, prev, id);
+  if (bad) return bad;
+  await prisma.shipment.update({ where: { id }, data });
   refresh(id);
   redirect(`/shipments/${id}`);
 }

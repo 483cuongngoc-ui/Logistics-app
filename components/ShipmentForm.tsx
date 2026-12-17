@@ -1,4 +1,8 @@
+"use client";
+
 import Link from "next/link";
+import { useActionState, useEffect, useRef } from "react";
+import type { FormState } from "@/app/(app)/shipments/actions";
 import { INCOTERMS } from "@/lib/process";
 import { inputDate } from "@/lib/format";
 
@@ -11,9 +15,21 @@ type S = {
 
 export default function ShipmentForm({
   action, s = {}, submitLabel, cancelHref,
-}: { action: (f: FormData) => Promise<void>; s?: S; submitLabel: string; cancelHref: string }) {
+}: { action: (prev: FormState | null, f: FormData) => Promise<FormState | null>; s?: S; submitLabel: string; cancelHref: string }) {
+  const [state, formAction, pending] = useActionState(action, null);
+  const errRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (state?.error) errRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [state]);
+  // Sau khi báo lỗi, hiện lại đúng dữ liệu người dùng vừa nhập.
+  if (state) {
+    const v = state.values;
+    const d = (k: string) => (v[k] ? new Date(v[k] + "T00:00:00Z") : null);
+    const n = (k: string) => (v[k] === "" || v[k] == null ? undefined : Number(v[k]));
+    s = { ...v, etd: d("etd"), eta: d("eta"), actualArrival: d("actualArrival"), invoiceValue: n("invoiceValue"), freight: n("freight"),
+      insurance: n("insurance"), otherCosts: n("otherCosts"), dutyRate: n("dutyRate"), vatRate: n("vatRate"), exchangeRate: n("exchangeRate") };
+  }
   return (
-    <form className="f" action={action}>
+    <form className="f" action={formAction} key={state?.n ?? 0}>
+      {state?.error && <p ref={errRef} className="note" role="alert" style={{ background: "var(--badbg)", borderColor: "var(--bad)", color: "var(--bad)" }}>{state.error}</p>}
       <fieldset>
         <legend>Thông tin chung</legend>
         <div className="fields">
@@ -73,7 +89,7 @@ export default function ShipmentForm({
         <textarea name="notes" rows={3} defaultValue={s.notes} />
       </fieldset>
       <div className="inline">
-        <button className="btn" type="submit">{submitLabel}</button>
+        <button className="btn" type="submit" disabled={pending}>{pending ? "Đang lưu…" : submitLabel}</button>
         <Link className="btn ghost" href={cancelHref}>Hủy</Link>
       </div>
     </form>
