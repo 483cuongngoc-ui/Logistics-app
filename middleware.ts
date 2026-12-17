@@ -9,12 +9,14 @@ export default auth((req) => {
   // lỗi redirect_uri_mismatch.
   const canonical = process.env.VERCEL_PROJECT_PRODUCTION_URL;
   const host = req.headers.get("host");
+  const path = req.nextUrl.pathname;
+  // Vercel Cron có thể gọi qua địa chỉ riêng của bản deploy; không chuyển hướng để giữ header xác thực.
+  if (path.startsWith("/api/cron/")) return;
   if (process.env.VERCEL_ENV === "production" && canonical && host && host !== canonical) {
     const url = new URL(req.nextUrl.pathname + req.nextUrl.search, `https://${canonical}`);
     return Response.redirect(url, 308);
   }
 
-  const path = req.nextUrl.pathname;
   const isProtected = PROTECTED.some((p) => path === p || path.startsWith(p + "/"));
   if (isProtected && !req.auth) return Response.redirect(new URL("/", req.nextUrl.origin));
 });

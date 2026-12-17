@@ -7,7 +7,7 @@ const d = (offset: number) => {
 const range = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
 
 export function sampleShipments() {
-  return [
+  return withStepDates([
     {
       docsReceived: 11,
       data: { code: "MAU-NK-001", direction: "IMPORT", mode: "SEA", incoterm: "FOB", origin: "Thượng Hải (CNSHA)", destination: "Cát Lái (VNCLI)", partner: "Công ty A (Trung Quốc)", cargo: "Linh kiện điện tử", hsCode: "8536.69", equipment: "1x40HC", etd: d(-130), eta: d(-122), actualArrival: d(-123), invoiceValue: 20000, freight: 1200, insurance: 30, otherCosts: 450, dutyRate: 10, vatRate: 10, exchangeRate: 25000, notes: "Số liệu giả định", completedSteps: range(16) },
@@ -41,5 +41,27 @@ export function sampleShipments() {
       docsReceived: 8,
       data: { code: "MAU-NK-006", direction: "IMPORT", mode: "AIR", incoterm: "FCA", origin: "Frankfurt (FRA)", destination: "Tân Sơn Nhất (SGN)", partner: "Công ty H (Đức)", cargo: "Thiết bị đo lường", hsCode: "9031.80", equipment: "85 kg", etd: d(-2), eta: d(-1), actualArrival: d(-1), invoiceValue: 18000, freight: 950, insurance: 30, otherCosts: 120, dutyRate: 0, vatRate: 10, exchangeRate: 25000, notes: "Số liệu giả định", completedSteps: range(10) },
     },
-  ];
+  ]);
+}
+
+const iso = (x: Date) => x.toISOString().slice(0, 10);
+const plus = (x: Date, n: number) => new Date(x.getTime() + n * day);
+
+/** Ngày hoàn thành giả định cho từng bước, bám theo ETD và ngày đến; không vượt quá hôm nay. */
+function withStepDates<T extends { data: { direction: string; etd: Date | null; eta: Date | null; actualArrival: Date | null; completedSteps: number[] } }>(list: T[]) {
+  const today = d(0);
+  return list.map((x) => {
+    const { direction, etd, eta, actualArrival, completedSteps } = x.data;
+    const arr = actualArrival ?? eta ?? today;
+    const dep = etd ?? arr;
+    const offset = direction === "IMPORT"
+      ? (n: number) => (n <= 6 ? plus(dep, (n - 7) * 3) : n <= 8 ? plus(dep, n - 6) : plus(arr, [-1, 0, 1, 2, 3, 3, 5, 7][n - 9]))
+      : (n: number) => (n <= 8 ? plus(dep, (n - 9) * 2) : plus(dep, (n - 9) * 3));
+    const stepDates: Record<string, string> = {};
+    for (const n of completedSteps) {
+      const t = offset(n);
+      stepDates[String(n)] = iso(t > today ? today : t);
+    }
+    return { ...x, data: { ...x.data, stepDates } };
+  });
 }

@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "prisma generate && next build",
+    "build": "prisma generate && node scripts/db-push.mjs && next build",
     "start": "next start",
     "db:push": "prisma db push",
     "postinstall": "prisma generate"
@@ -16,12 +16,14 @@
     "exceljs": "^4.4.0",
     "next": "15.5.31",
     "next-auth": "5.0.0-beta.32",
+    "nodemailer": "^10.6.7",
     "react": "19.1.10",
     "react-dom": "19.1.10",
     "ws": "^8.23.3"
   },
   "devDependencies": {
     "@types/node": "^22",
+    "@types/nodemailer": "^8.0.2",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/ws": "^8.18.2",

@@ -7,7 +7,10 @@ import { fmtDate, usd, daysBetween } from "@/lib/format";
 import { logisticsCost } from "@/lib/calc";
 import CostTable from "@/components/CostTable";
 import ConfirmButton from "@/components/ConfirmButton";
-import { toggleStep, toggleDocument, addDocument, removeDocument, deleteShipment } from "../actions";
+import { toggleStep, setStepDate, toggleDocument, addDocument, removeDocument, deleteShipment } from "../actions";
+import { readStepDates } from "@/lib/steps";
+import { freeTimeOf } from "@/lib/demdet";
+import { getSettings } from "@/lib/settings";
 
 export default async function ShipmentPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -21,6 +24,8 @@ export default async function ShipmentPage({ params }: { params: Promise<{ id: s
   const steps = getSteps(s.direction, s.mode);
   const p = progress(s.completedSteps, steps.length);
   const got = s.documents.filter((d) => d.received).length;
+  const dates = readStepDates(s.stepDates);
+  const ft = freeTimeOf(s, await getSettings(email));
   let arrival: { text: string; cls: string } | null = null;
   if (s.actualArrival && s.eta) {
     const late = daysBetween(s.eta, s.actualArrival);
@@ -56,7 +61,7 @@ export default async function ShipmentPage({ params }: { params: Promise<{ id: s
       <div className="grid g2">
         <div className="card">
           <h2>Quy trình {DIRECTION_LABEL[s.direction].toLowerCase()} – {MODE_LABEL[s.mode].toLowerCase()}</h2>
-          <p className="small muted">Bấm vào một bước để đánh dấu hoàn thành.</p>
+          <p className="small muted">Bấm vào một bước để đánh dấu hoàn thành; ngày hoàn thành tự ghi là hôm nay và sửa được ngay bên dưới bước.</p>
           <ol className="steps">
             {steps.map((t, i) => {
               const done = s.completedSteps.includes(i + 1);
@@ -67,6 +72,13 @@ export default async function ShipmentPage({ params }: { params: Promise<{ id: s
                       <span className="n">{done ? "✓" : i + 1}</span><span className="txt">{t}</span>
                     </button>
                   </form>
+                  {done && (
+                    <form action={setStepDate.bind(null, s.id, i + 1)} className="stepdate">
+                      <span className="small muted">Hoàn thành ngày</span>
+                      <input type="date" name="date" defaultValue={dates[String(i + 1)] ?? ""} aria-label={`Ngày hoàn thành bước ${i + 1}`} />
+                      <button className="btn ghost sm" type="submit">Lưu ngày</button>
+                    </form>
+                  )}
                 </li>
               );
             })}
@@ -95,6 +107,23 @@ export default async function ShipmentPage({ params }: { params: Promise<{ id: s
               <button className="btn ghost" type="submit">Thêm</button>
             </form>
           </div>
+
+          {ft && (
+            <div className="card">
+              <h2>{s.mode === "SEA" ? "Free time DEM/DET" : "Lưu kho hàng không"}</h2>
+              <table className="t"><tbody>
+                <tr><td>Ngày đến{ft.estimated && " (theo ETA)"}</td><td className="num">{fmtDate(ft.start)}</td></tr>
+                <tr><td>Free time{ft.custom && " (theo ghi chú)"}</td><td className="num">{ft.free} ngày · hạn {fmtDate(ft.deadline)}</td></tr>
+                {ft.releaseDays != null && <tr><td>Giải phóng hàng sau</td><td className="num">{ft.releaseDays} ngày ({fmtDate(ft.releasedAt)})</td></tr>}
+                <tr><td>Giai đoạn</td><td className="num">{ft.phase}</td></tr>
+                <tr className="total"><td>Đã dùng</td><td className="num">
+                  {ft.used == null ? "Chưa ghi ngày hoàn thành" : <>{ft.used} ngày{" "}
+                    <span className={`badge ${ft.level}`}>{ft.left! < 0 ? `Vượt ${-ft.left!} ngày` : ft.finished ? "Trong hạn" : ft.left === 0 ? "Hết hạn hôm nay" : `Còn ${ft.left} ngày`}</span></>}
+                </td></tr>
+              </tbody></table>
+              {ft.left != null && ft.left < 0 && <p className="small muted">Số ngày vượt × đơn giá DEM/DET trong biểu phí hãng tàu (hoặc phí lưu kho) = chi phí phát sinh; nên cộng vào “Chi phí khác”.</p>}
+            </div>
+          )}
 
           <div className="card">
             <h2>Thông tin lô hàng</h2>

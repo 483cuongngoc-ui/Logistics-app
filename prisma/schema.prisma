@@ -32,6 +32,7 @@ model Shipment {
   exchangeRate   Float      @default(0) // VND / USD
   notes          String     @default("")
   completedSteps Int[]      @default([])
+  stepDates      Json       @default("{}") // { "13": "2026-12-20" }: ngày hoàn thành từng bước
   isSample       Boolean    @default(false)
   documents      Document[]
   createdAt      DateTime   @default(now())
@@ -47,4 +48,15 @@ model Document {
   name       String
   received   Boolean  @default(false)
   sortOrder  Int      @default(0)
+}
+
+/// Cài đặt riêng của từng người dùng (free time mặc định, nhận email nhắc).
+model UserSetting {
+  email       String    @id
+  freeSea     Int       @default(7) // ngày miễn phí DEM/DET gộp, đường biển (giả định)
+  freeAir     Int       @default(2) // ngày lưu kho miễn phí, hàng không (giả định)
+  warnDays    Int       @default(2) // báo trước bao nhiêu ngày
+  emailAlerts Boolean   @default(false)
+  lastAlertAt DateTime?
+  updatedAt   DateTime  @updatedAt
 }

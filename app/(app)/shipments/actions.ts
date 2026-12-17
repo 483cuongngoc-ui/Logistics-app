@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { requireEmail } from "@/lib/session";
 import { defaultDocuments, SEA_ONLY } from "@/lib/process";
 import { sampleShipments } from "@/lib/sample";
+import { readStepDates, todayISO } from "@/lib/steps";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 const num = (f: FormData, k: string) => {
@@ -121,9 +122,31 @@ export async function toggleStep(id: string, step: number) {
   const email = await requireEmail();
   const s = await owned(id, email);
   const set = new Set(s.completedSteps);
-  if (set.has(step)) set.delete(step);
-  else set.add(step);
-  await prisma.shipment.update({ where: { id }, data: { completedSteps: [...set].sort((a, b) => a - b) } });
+  const dates = readStepDates(s.stepDates);
+  if (set.has(step)) {
+    set.delete(step);
+    delete dates[String(step)];
+  } else {
+    set.add(step);
+    dates[String(step)] = todayISO(); // ghi ngày hoàn thành, sửa lại được trên trang lô hàng
+  }
+  await prisma.shipment.update({ where: { id }, data: { completedSteps: [...set].sort((a, b) => a - b), stepDates: dates } });
+  refresh(id);
+}
+
+export async function setStepDate(id: string, step: number, f: FormData) {
+  const email = await requireEmail();
+  const s = await owned(id, email);
+  const v = str(f, "date");
+  const dates = readStepDates(s.stepDates);
+  const set = new Set(s.completedSteps);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) {
+    dates[String(step)] = v;
+    set.add(step);
+  } else {
+    delete dates[String(step)];
+  }
+  await prisma.shipment.update({ where: { id }, data: { completedSteps: [...set].sort((a, b) => a - b), stepDates: dates } });
   refresh(id);
 }
 
@@ -178,4 +201,34 @@ export async function deleteSampleData() {
   const email = await requireEmail();
   await prisma.shipment.deleteMany({ where: { userEmail: email, isSample: true } });
   refresh();
+}
+
+export async function saveSettings(f: FormData) {
+  const email = await requireEmail();
+  const int = (k: string, def: number, max: number) => {
+    const n = parseInt(str(f, k), 10);
+    return Number.isFinite(n) && n >= 0 && n <= max ? n : def;
+  };
+  const data = { freeSea: int("freeSea", 7, 90), freeAir: int("freeAir", 2, 30), warnDays: int("warnDays", 2, 30), emailAlerts: f.get("emailAlerts") === "on" };
+  await prisma.userSetting.upsert({ where: { email }, create: { email, ...data }, update: data });
+  refresh();
+}
+
+/** Gửi ngay thư nhắc free time cho chính người dùng để kiểm tra cấu hình email. */
+export async function sendTestAlert() {
+  const email = await requireEmail();
+  const { buildAlert, canSend, sendMail } = await import("@/lib/mail");
+  let result = "sent";
+  if (!canSend()) result = "nocfg";
+  else {
+    try {
+      const alert = await buildAlert(email);
+      if (!alert) result = "none";
+      else await sendMail(email, { ...alert, subject: "[Thử] " + alert.subject });
+    } catch (e) {
+      console.error("test mail failed", e instanceof Error ? e.message : e);
+      result = "error";
+    }
+  }
+  redirect(`/dashboard?mail=${result}#demdet`);
 }

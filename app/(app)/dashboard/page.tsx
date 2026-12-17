@@ -7,7 +7,9 @@ import { usd, fmtDate, daysBetween } from "@/lib/format";
 import { createSampleData, deleteSampleData } from "../shipments/actions";
 import ConfirmButton from "@/components/ConfirmButton";
 import { groupCost, routeOf, type GroupRow } from "@/lib/reports";
-import { freeTimeStatus, DEFAULT_FREE } from "@/lib/demdet";
+import { freeTimeStatus, freeTimeOf } from "@/lib/demdet";
+import { getSettings, mailConfigured, DEFAULT_SETTINGS } from "@/lib/settings";
+import { saveSettings, sendTestAlert } from "../shipments/actions";
 
 function CostTable({ rows }: { rows: GroupRow[] }) {
   const top = rows.slice(0, 6);
@@ -45,15 +47,17 @@ function Bars({ rows, fmt }: { rows: { label: string; value: number }[]; fmt: (n
 
 const LBL = { display: "flex", flexDirection: "row", alignItems: "center", gap: 6, margin: 0, whiteSpace: "nowrap" } as const;
 
-const clampInt = (v: string | undefined, def: number, max: number) => {
-  const n = parseInt(v ?? "", 10);
-  return Number.isFinite(n) && n >= 0 && n <= max ? n : def;
+const MAIL_MSG: Record<string, { cls: string; text: string }> = {
+  sent: { cls: "ok", text: "Đã gửi email thử tới hộp thư của bạn. Nếu không thấy, hãy xem thư mục Spam." },
+  none: { cls: "ok", text: "Hiện không có lô nào sắp hết hoặc quá free time nên không có gì để gửi." },
+  nocfg: { cls: "warn", text: "Máy chủ chưa được cấu hình gửi email (SMTP)." },
+  error: { cls: "bad", text: "Gửi email thất bại. Kiểm tra lại cấu hình SMTP (tài khoản, mật khẩu ứng dụng)." },
 };
 
-export default async function Dashboard({ searchParams }: { searchParams: Promise<{ free?: string; freeAir?: string; warn?: string }> }) {
+export default async function Dashboard({ searchParams }: { searchParams: Promise<{ mail?: string }> }) {
+  const mailMsg = MAIL_MSG[(await searchParams).mail ?? ""];
   const email = await requireEmail();
-  const sp = await searchParams;
-  const opt = { sea: clampInt(sp.free, DEFAULT_FREE.sea, 90), air: clampInt(sp.freeAir, DEFAULT_FREE.air, 30), warn: clampInt(sp.warn, DEFAULT_FREE.warn, 30) };
+  const opt = await getSettings(email);
   const list = await prisma.shipment.findMany({ where: { userEmail: email }, include: { documents: { select: { received: true } } } });
 
   if (list.length === 0) {
@@ -111,6 +115,11 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const freeTime = freeTimeStatus(list, opt, today);
   const overdue = freeTime.filter((x) => x.level === "bad").length;
   const nearDue = freeTime.filter((x) => x.level === "warn").length;
+  // Thời gian giải phóng hàng (từ ngày đến tới khi thông quan, lấy hàng) và thời gian hoàn tất trả rỗng / nhận hàng
+  const ftAll = list.map((s) => freeTimeOf(s, opt, today)).filter((x) => x != null);
+  const releaseDays = ftAll.map((x) => x.releaseDays).filter((n): n is number => n != null);
+  const cycleDays = ftAll.filter((x) => x.finished && x.used != null).map((x) => x.used!);
+  const overrun = ftAll.filter((x) => x.finished && x.left != null && x.left < 0);
 
   return (
     <>
@@ -151,13 +160,16 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               {" "}{overdue > 0 && <span className="badge bad">{overdue} lô quá hạn</span>}{" "}{nearDue > 0 && <span className="badge warn">{nearDue} lô sắp hết hạn</span>}
             </p>
           </div>
-          <form className="small" action="/dashboard#demdet" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
-            <label style={LBL}>Free time biển <input name="free" type="number" min="0" max="90" defaultValue={opt.sea} style={{ width: 64, padding: "4px 6px" }} /> ngày</label>
-            <label style={LBL}>Kho hàng không <input name="freeAir" type="number" min="0" max="30" defaultValue={opt.air} style={{ width: 56, padding: "4px 6px" }} /> ngày</label>
-            <label style={LBL}>Báo trước <input name="warn" type="number" min="0" max="30" defaultValue={opt.warn} style={{ width: 56, padding: "4px 6px" }} /> ngày</label>
-            <button className="btn ghost sm" type="submit">Áp dụng</button>
+          <form className="small" action={saveSettings} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
+            <label style={LBL}>Free time biển <input name="freeSea" type="number" min="0" max="90" defaultValue={opt.freeSea} style={{ width: 64, padding: "4px 6px" }} /> ngày</label>
+            <label style={LBL}>Kho hàng không <input name="freeAir" type="number" min="0" max="30" defaultValue={opt.freeAir} style={{ width: 56, padding: "4px 6px" }} /> ngày</label>
+            <label style={LBL}>Báo trước <input name="warnDays" type="number" min="0" max="30" defaultValue={opt.warnDays} style={{ width: 56, padding: "4px 6px" }} /> ngày</label>
+            <label style={LBL}><input name="emailAlerts" type="checkbox" defaultChecked={opt.emailAlerts} style={{ width: "auto" }} /> Email nhắc mỗi sáng</label>
+            <button className="btn ghost sm" type="submit">Lưu cài đặt</button>
+            {opt.emailAlerts && <button className="btn ghost sm" type="submit" formAction={sendTestAlert}>Gửi email thử</button>}
           </form>
         </div>
+        {mailMsg && <p className="small" role="status" style={{ margin: "0 0 8px" }}><span className={`badge ${mailMsg.cls}`}>Email</span> {mailMsg.text}</p>}
         {freeTime.length === 0 ? <p className="muted">Không có lô hàng nhập nào đang tính thời gian miễn phí.</p> : (
           <div style={{ overflowX: "auto" }}>
             <table className="t">
@@ -169,19 +181,27 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                     <td className="small">{x.phase}</td>
                     <td className="small">{fmtDate(x.start)}{x.estimated && <div className="muted">(theo ETA)</div>}</td>
                     <td className="small num">{x.free} ngày{x.custom && <div className="muted">(theo ghi chú)</div>}</td>
-                    <td className="small num">{x.used} ngày</td>
+                    <td className="small num">{x.used ?? "—"} ngày</td>
                     <td className="small">{fmtDate(x.deadline)}</td>
-                    <td><span className={`badge ${x.level}`}>{x.left < 0 ? `Quá hạn ${-x.left} ngày` : x.left === 0 ? "Hết hạn hôm nay" : `Còn ${x.left} ngày`}</span></td>
+                    <td><span className={`badge ${x.level}`}>{x.left == null ? "—" : x.left < 0 ? `Quá hạn ${-x.left} ngày` : x.left === 0 ? "Hết hạn hôm nay" : `Còn ${x.left} ngày`}</span></td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         )}
+        {(releaseDays.length > 0 || cycleDays.length > 0) && (
+          <p className="small" style={{ marginTop: 8 }}>
+            Thời gian giải phóng hàng TB (từ ngày đến tới khi thông quan, lấy hàng): <b>{releaseDays.length ? (releaseDays.reduce((a, b) => a + b, 0) / releaseDays.length).toFixed(1) + " ngày" : "—"}</b> ({releaseDays.length} lô)
+            {" · "}Tổng thời gian dùng free time TB: <b>{cycleDays.length ? (cycleDays.reduce((a, b) => a + b, 0) / cycleDays.length).toFixed(1) + " ngày" : "—"}</b> ({cycleDays.length} lô đã xong)
+            {overrun.length > 0 && <>{" · "}<span className="badge bad">{overrun.length} lô đã vượt free time</span></>}
+          </p>
+        )}
         <p className="small muted" style={{ marginTop: 8 }}>
-          Free time mặc định ({DEFAULT_FREE.sea} ngày biển, {DEFAULT_FREE.air} ngày kho hàng không) là số liệu giả định: số thật tùy hãng tàu, hợp đồng và cảng/kho.
+          Free time mặc định ({DEFAULT_SETTINGS.freeSea} ngày biển, {DEFAULT_SETTINGS.freeAir} ngày kho hàng không) là số liệu giả định: số thật tùy hãng tàu, hợp đồng và cảng/kho.
           Đặt riêng cho từng lô bằng cách ghi “Free time: 14” vào Ghi chú. Ngày đến tính là ngày thứ nhất. Đánh dấu bước “Trả container rỗng” (biển) hoặc
-          “Thông quan, nhận hàng” (hàng không) là xong để tắt cảnh báo.
+          “Thông quan, nhận hàng” (hàng không) là xong để tắt cảnh báo; ngày hoàn thành từng bước sửa được trong trang lô hàng.
+          {opt.emailAlerts && !mailConfigured() && <> <b>Lưu ý:</b> máy chủ chưa được cấu hình gửi email nên chưa gửi được thư nhắc.</>}
         </p>
       </div>
 

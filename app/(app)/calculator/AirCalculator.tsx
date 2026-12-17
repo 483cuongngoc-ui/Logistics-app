@@ -1,27 +1,25 @@
 "use client";
 
 import { useState } from "react";
-import { calcAir, BRACKET_LABEL, type Piece } from "@/lib/air";
+import { calcAir, BRACKET_LABEL } from "@/lib/air";
 import { usd } from "@/lib/format";
+import PieceTable, { toPieces, type PieceRow } from "./PieceTable";
 
 const n = (s: string) => { const x = parseFloat(String(s).replace(",", ".")); return Number.isFinite(x) ? x : 0; };
 const kg = (x: number) => x.toLocaleString("vi-VN", { maximumFractionDigits: 2 });
-type Row = Record<keyof Piece, string>;
 
 export default function AirCalculator() {
-  const [rows, setRows] = useState<Row[]>([{ qty: "10", l: "60", w: "50", h: "40", kg: "18" }]);
+  const [rows, setRows] = useState<PieceRow[]>([{ qty: "10", l: "60", w: "50", h: "40", kg: "18" }]);
   const [v, setV] = useState({ divisor: "6000", min: "50", fsc: "0.80", ssc: "0.15", fixed: "40" });
   const [br, setBr] = useState([
     { from: 0, rate: "4.10" }, { from: 45, rate: "3.60" }, { from: 100, rate: "3.20" },
     { from: 300, rate: "2.90" }, { from: 500, rate: "2.70" }, { from: 1000, rate: "2.50" },
   ]);
-  const pieces: Piece[] = rows.map((r) => ({ qty: n(r.qty), l: n(r.l), w: n(r.w), h: n(r.h), kg: n(r.kg) }));
+  const pieces = toPieces(rows);
   const r = calcAir(pieces, {
     divisor: n(v.divisor), min: n(v.min), fsc: n(v.fsc), ssc: n(v.ssc), fixed: n(v.fixed),
     brackets: br.map((b) => ({ from: b.from, rate: n(b.rate) })),
   });
-  const setRow = (i: number, k: keyof Piece) => (e: React.ChangeEvent<HTMLInputElement>) =>
-    setRows(rows.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x)));
   const setField = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setV({ ...v, [k]: e.target.value });
   const num = (value: string, onChange: (e: React.ChangeEvent<HTMLInputElement>) => void, label: string) => (
     <input type="number" step="any" min="0" value={value} onChange={onChange} aria-label={label} style={{ width: "100%", minWidth: 52, padding: "6px" }} />
@@ -31,20 +29,7 @@ export default function AirCalculator() {
     <div className="grid g2">
       <div className="card">
         <h2>Kiện hàng</h2>
-        <div style={{ overflowX: "auto" }}>
-        <table className="t">
-          <thead><tr><th className="num">Số kiện</th><th className="num">Dài (cm)</th><th className="num">Rộng</th><th className="num">Cao</th><th className="num">Kg/kiện</th><th></th></tr></thead>
-          <tbody>
-            {rows.map((row, i) => (
-              <tr key={i}>
-                {(["qty", "l", "w", "h", "kg"] as const).map((k) => <td key={k}>{num(row[k], setRow(i, k), `${k} dòng ${i + 1}`)}</td>)}
-                <td>{rows.length > 1 && <button type="button" className="btn ghost sm" onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label={`Xóa dòng ${i + 1}`}>✕</button>}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        </div>
-        <p><button type="button" className="btn ghost sm" onClick={() => setRows([...rows, { qty: "1", l: "", w: "", h: "", kg: "" }])}>+ Thêm loại kiện</button></p>
+        <PieceTable rows={rows} onChange={setRows} label="Hàng không" />
 
         <h2 style={{ marginTop: 16 }}>Biểu cước (USD/kg)</h2>
         <div className="fields">

@@ -4,6 +4,9 @@ import { prisma } from "@/lib/db";
 import { calcImport, logisticsCost } from "@/lib/calc";
 import { getSteps, progress, DIRECTION_LABEL, MODE_LABEL } from "@/lib/process";
 import { groupCost, routeOf } from "@/lib/reports";
+import { parseListParams, shipmentWhere, filterAndSort } from "@/lib/filters";
+import { getSettings } from "@/lib/settings";
+import { readStepDates, stepDate, STEP_RELEASED, STEP_EMPTY_RETURNED } from "@/lib/steps";
 
 export const dynamic = "force-dynamic";
 
@@ -27,23 +30,13 @@ export async function GET(req: Request) {
   const email = session?.user?.email?.toLowerCase();
   if (!email) return new Response("Bạn cần đăng nhập.", { status: 401 });
 
-  const sp = new URL(req.url).searchParams;
-  const q = sp.get("q") ?? "";
-  const direction = sp.get("direction") ?? "";
-  const mode = sp.get("mode") ?? "";
-
-  const list = await prisma.shipment.findMany({
-    where: {
-      userEmail: email,
-      ...(direction ? { direction } : {}),
-      ...(mode ? { mode } : {}),
-      ...(q
-        ? { OR: ["code", "partner", "cargo", "origin", "destination"].map((k) => ({ [k]: { contains: q, mode: "insensitive" as const } })) }
-        : {}),
-    },
+  const params = parseListParams(Object.fromEntries(new URL(req.url).searchParams));
+  const all = await prisma.shipment.findMany({
+    where: shipmentWhere(email, params),
     include: { documents: { orderBy: { sortOrder: "asc" } } },
     orderBy: [{ etd: "desc" }, { createdAt: "desc" }],
   });
+  const list = filterAndSort(all, params, await getSettings(email));
 
   const wb = new ExcelJS.Workbook();
   wb.creator = "Logistics Hub";
@@ -82,6 +75,8 @@ export async function GET(req: Request) {
     { header: "Chứng từ đã có", key: "docs", width: 11 },
     { header: "Dữ liệu mẫu", key: "sample", width: 10 },
     { header: "Ghi chú", key: "notes", width: 30 },
+    { header: "Ngày thông quan / nhận hàng", key: "released", width: 13, style: { numFmt: "dd/mm/yyyy" } },
+    { header: "Ngày trả container rỗng", key: "returned", width: 13, style: { numFmt: "dd/mm/yyyy" } },
   ];
 
   list.forEach((s, i) => {
@@ -122,6 +117,8 @@ export async function GET(req: Request) {
       docs: `${got}/${s.documents.length}`,
       sample: s.isSample ? "Giả định" : "",
       notes: s.notes,
+      released: isImport ? stepDate(readStepDates(s.stepDates), STEP_RELEASED) : null,
+      returned: isImport && s.mode === "SEA" ? stepDate(readStepDates(s.stepDates), STEP_EMPTY_RETURNED) : null,
     });
   });
 
