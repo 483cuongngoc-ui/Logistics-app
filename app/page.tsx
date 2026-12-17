@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth, signIn, devLoginEnabled } from "@/auth";
 
@@ -46,6 +47,9 @@ export default async function Home() {
             <button className="btn ghost" type="submit">Đăng nhập dev</button>
           </form>
         )}
+        <p className="small muted" style={{ marginTop: 20 }}>
+          <Link href="/privacy">Chính sách quyền riêng tư</Link> · <Link href="/terms">Điều khoản sử dụng</Link>
+        </p>
       </div>
     </div>
   );

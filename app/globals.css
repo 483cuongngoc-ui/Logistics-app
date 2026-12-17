@@ -99,3 +99,5 @@ legend{font-weight:700;color:var(--primary);padding:0 6px}
 .toolbar input,.toolbar select{width:auto}
 @media (max-width:720px){.nav-inner{flex-wrap:wrap;gap:8px}.nav nav{order:3;flex-basis:100%;overflow-x:auto}.nav nav a{padding:6px 8px}.user{margin-left:auto}.user span{display:none}.dl{grid-template-columns:1fr}.chart .row{grid-template-columns:70px 1fr 90px}.hide-sm{display:none}}
 .t .num{white-space:nowrap;text-align:right}
+.legal h2{font-size:17px;margin:20px 0 6px}
+.legal p,.legal li{line-height:1.6}
