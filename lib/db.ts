@@ -1,23 +1,35 @@
 import { PrismaClient } from "@prisma/client";
+import { PrismaNeon } from "@prisma/adapter-neon";
+import { neonConfig } from "@neondatabase/serverless";
+import ws from "ws";
 
-// Neon bắt buộc kết nối mã hoá (SSL) và có thể "ngủ" khi không dùng, cần vài giây
-// để thức dậy. Tự bổ sung sslmode và thời gian chờ nếu chuỗi kết nối còn thiếu.
-function databaseUrl(): string | undefined {
+// Với Neon, kết nối qua WebSocket trên cổng 443 (driver chính thức của Neon,
+// khuyên dùng cho Vercel) thay vì cổng Postgres 5432. Máy cá nhân dùng
+// Postgres thường thì giữ cách kết nối mặc định của Prisma.
+function createClient(): PrismaClient {
   const raw = process.env.DATABASE_URL?.trim();
-  if (!raw) return undefined;
-  try {
-    const u = new URL(raw);
-    if (!u.hostname.endsWith(".neon.tech")) return raw; // máy cá nhân: giữ nguyên
-    u.searchParams.delete("channel_binding");
-    if (!u.searchParams.has("sslmode")) u.searchParams.set("sslmode", "require");
-    if (!u.searchParams.has("connect_timeout")) u.searchParams.set("connect_timeout", "30");
-    return u.toString();
-  } catch {
-    return raw;
+  let isNeon = false;
+  let url = raw;
+  if (raw) {
+    try {
+      const u = new URL(raw);
+      isNeon = u.hostname.endsWith(".neon.tech");
+      if (isNeon) {
+        u.searchParams.delete("channel_binding");
+        if (!u.searchParams.has("sslmode")) u.searchParams.set("sslmode", "require");
+        url = u.toString();
+      }
+    } catch {
+      // chuỗi không đọc được: để Prisma tự báo lỗi
+    }
   }
+  if (isNeon && url) {
+    neonConfig.webSocketConstructor = ws;
+    return new PrismaClient({ adapter: new PrismaNeon({ connectionString: url }) });
+  }
+  return new PrismaClient();
 }
 
 const g = globalThis as unknown as { prisma?: PrismaClient };
-const url = databaseUrl();
-export const prisma = g.prisma ?? new PrismaClient(url ? { datasourceUrl: url } : undefined);
+export const prisma = g.prisma ?? createClient();
 if (process.env.NODE_ENV !== "production") g.prisma = prisma;
