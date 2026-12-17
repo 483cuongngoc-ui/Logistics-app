@@ -9,7 +9,11 @@ export const devLoginEnabled =
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   providers: [
-    Google,
+    // Đọc rõ ràng và cắt khoảng trắng/xuống dòng thừa khi dán giá trị trên Vercel.
+    Google({
+      clientId: process.env.AUTH_GOOGLE_ID?.trim(),
+      clientSecret: process.env.AUTH_GOOGLE_SECRET?.trim(),
+    }),
     ...(devLoginEnabled
       ? [
           Credentials({
