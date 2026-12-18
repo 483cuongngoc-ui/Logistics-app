@@ -7,22 +7,41 @@ import { fmtDate, usd, daysBetween, inputDate } from "@/lib/format";
 import { logisticsCost } from "@/lib/calc";
 import CostTable from "@/components/CostTable";
 import ConfirmButton from "@/components/ConfirmButton";
-import { toggleStep, setStepDate, toggleDocument, addDocument, removeDocument, deleteShipment, setDocExpiry, duplicateShipment } from "../actions";
+import { toggleStep, setStepDate, toggleDocument, addDocument, removeDocument, deleteShipment, setDocExpiry, duplicateShipment, uploadAttachments, deleteAttachment, addPayment, togglePaid, deletePayment } from "../actions";
 import { docExpiry, docExpiryText } from "@/lib/docexpiry";
 import { readStepDates } from "@/lib/steps";
 import { freeTimeOf } from "@/lib/demdet";
 import { getSettings } from "@/lib/settings";
 import RouteMap from "@/components/RouteMap";
 import { customCoords, mapData } from "@/lib/maproutes";
+import FileUpload from "@/components/FileUpload";
+import { ACCEPT, MAX_FILE, USER_QUOTA, canInline, fmtSize } from "@/lib/files";
+import { KIND_LABEL, METHODS, CURRENCIES, paymentStatus, outstanding, money, sumText } from "@/lib/payments";
 
-export default async function ShipmentPage({ params }: { params: Promise<{ id: string }> }) {
+const FILE_MSG: Record<string, { cls: string; text: string }> = {
+  "chon-file": { cls: "warn", text: "Hãy chọn ít nhất một file." },
+  "qua-lon": { cls: "bad", text: `Có file vượt ${fmtSize(MAX_FILE)}. Hãy nén PDF hoặc scan ở độ phân giải thấp hơn.` },
+  "het-dung-luong": { cls: "bad", text: `Đã dùng hết dung lượng ${fmtSize(USER_QUOTA)} cho tài khoản. Hãy xóa bớt file cũ.` },
+  "qua-nhieu": { cls: "bad", text: "Mỗi lô tối đa 30 file." },
+  "sai-dinh-dang": { cls: "bad", text: "Chỉ nhận PDF, PNG, JPG, WEBP, XLSX, DOCX, và nội dung phải đúng với đuôi file." },
+};
+
+export default async function ShipmentPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ file?: string }> }) {
   const { id } = await params;
+  const fileMsg = (await searchParams).file ?? "";
   const email = await requireEmail();
   const s = await prisma.shipment.findFirst({
     where: { id, userEmail: email },
-    include: { documents: { orderBy: { sortOrder: "asc" } } },
+    include: {
+      documents: { orderBy: { sortOrder: "asc" } },
+      attachments: { select: { id: true, name: true, size: true, createdAt: true }, orderBy: { createdAt: "desc" } },
+      payments: { orderBy: [{ dueDate: "asc" }, { createdAt: "asc" }] },
+    },
   });
   if (!s) notFound();
+  const usedBytes = (await prisma.attachment.aggregate({ where: { userEmail: email }, _sum: { size: true } }))._sum.size ?? 0;
+  const owe = outstanding(s.payments);
+  const fm = fileMsg.startsWith("ok-") ? { cls: "ok", text: `Đã tải lên ${fileMsg.slice(3)} file.` } : FILE_MSG[fileMsg];
 
   const steps = getSteps(s.direction, s.mode);
   const p = progress(s.completedSteps, steps.length);
@@ -193,6 +212,81 @@ export default async function ShipmentPage({ params }: { params: Promise<{ id: s
             </tbody>
           </table>
         )}
+      </div>
+
+      <div className="card" style={{ marginTop: 16 }} id="congno">
+        <h2>Công nợ & thanh toán</h2>
+        <p className="small muted" style={{ marginTop: 0 }}>
+          Theo dõi các khoản <b>phải trả</b> (cước, local charges, thuế, phí forwarder…) và <b>phải thu</b> (tiền hàng theo T/T, L/C…) của lô này.
+          Khoản quá hạn hoặc còn ≤ {opt.docWarnDays} ngày sẽ hiện trên Dashboard và trong email nhắc.
+        </p>
+        {s.payments.length > 0 && (
+          <div style={{ overflowX: "auto" }}>
+            <table className="t">
+              <thead><tr><th>Loại</th><th>Đối tượng</th><th>Nội dung</th><th>Phương thức</th><th className="num">Số tiền</th><th>Hạn</th><th>Trạng thái</th><th></th></tr></thead>
+              <tbody>
+                {s.payments.map((p) => {
+                  const st = paymentStatus(p, opt.docWarnDays);
+                  return (
+                    <tr key={p.id}>
+                      <td><span className={`badge ${p.kind === "PAYABLE" ? "exp" : "imp"}`}>{KIND_LABEL[p.kind]}</span></td>
+                      <td className="small">{p.party || "—"}</td>
+                      <td className="small">{p.description || "—"}</td>
+                      <td className="small">{p.method || "—"}</td>
+                      <td className="num">{money(p.amount, p.currency)}</td>
+                      <td className="small">{fmtDate(p.dueDate)}</td>
+                      <td><span className={`badge ${st.level === "paid" ? "ok" : st.level}`}>{p.paidAt ? `Đã TT ${fmtDate(p.paidAt)}` : st.text}</span></td>
+                      <td>
+                        <div className="inline" style={{ gap: 4, flexWrap: "nowrap" }}>
+                          <form action={togglePaid.bind(null, s.id, p.id)}><button className="btn ghost sm" type="submit">{p.paidAt ? "Bỏ đánh dấu" : "Đã thanh toán"}</button></form>
+                          <form action={deletePayment.bind(null, s.id, p.id)}><ConfirmButton className="x" message="Xóa khoản này?">×</ConfirmButton></form>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+                <tr className="total"><td colSpan={4}>Còn phải trả</td><td className="num" colSpan={4}>{sumText(owe.PAYABLE)}</td></tr>
+                <tr className="total"><td colSpan={4}>Còn phải thu</td><td className="num" colSpan={4}>{sumText(owe.RECEIVABLE)}</td></tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+        <form action={addPayment.bind(null, s.id)} className="payform" style={{ marginTop: 12 }}>
+          <select name="kind" aria-label="Loại" defaultValue={s.direction === "IMPORT" ? "PAYABLE" : "RECEIVABLE"}>
+            <option value="PAYABLE">Phải trả</option><option value="RECEIVABLE">Phải thu</option>
+          </select>
+          <input name="party" placeholder="Đối tượng (VD: hãng tàu, khách hàng)" aria-label="Đối tượng" />
+          <input name="description" placeholder="Nội dung (VD: cước O/F, đặt cọc 30%)" aria-label="Nội dung" />
+          <select name="method" aria-label="Phương thức" defaultValue="T/T">{METHODS.map((m) => <option key={m}>{m}</option>)}</select>
+          <input name="amount" inputMode="decimal" placeholder="Số tiền" aria-label="Số tiền" required />
+          <select name="currency" aria-label="Loại tiền" defaultValue="USD">{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</select>
+          <label className="small">Hạn <input type="date" name="dueDate" aria-label="Hạn thanh toán" /></label>
+          <button className="btn ghost" type="submit">Thêm khoản</button>
+        </form>
+      </div>
+
+      <div className="card" style={{ marginTop: 16 }} id="tep">
+        <h2>File đính kèm</h2>
+        <p className="small muted" style={{ marginTop: 0 }}>
+          Lưu bản scan B/L, invoice, packing list, C/O, tờ khai… (PDF, ảnh, Excel, Word; mỗi file ≤ {fmtSize(MAX_FILE)}).
+          Đã dùng {fmtSize(usedBytes)} / {fmtSize(USER_QUOTA)}. Chỉ tài khoản của bạn xem được các file này.
+        </p>
+        {fm && <p><span className={`badge ${fm.cls}`}>{fm.text}</span></p>}
+        {s.attachments.length > 0 && (
+          <ul className="files">
+            {s.attachments.map((a) => (
+              <li key={a.id}>
+                <a href={`/api/files/${a.id}${canInline(a.name) ? "?view=1" : ""}`} target="_blank" rel="noopener">📎 {a.name}</a>
+                <span className="small muted">{fmtSize(a.size)} · {fmtDate(a.createdAt)}</span>
+                <a className="btn ghost sm" href={`/api/files/${a.id}`}>Tải về</a>
+                <form action={deleteAttachment.bind(null, s.id, a.id)}><ConfirmButton className="x" message={`Xóa file "${a.name}"?`}>×</ConfirmButton></form>
+              </li>
+            ))}
+          </ul>
+        )}
+        <form action={uploadAttachments.bind(null, s.id)} style={{ marginTop: 12 }}>
+          <FileUpload accept={ACCEPT} maxBytes={MAX_FILE} maxLabel={fmtSize(MAX_FILE)} />
+        </form>
       </div>
     </>
   );

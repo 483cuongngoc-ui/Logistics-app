@@ -14,7 +14,7 @@ export default function PrivacyPage() {
         <h2>1. Dữ liệu chúng tôi thu thập</h2>
         <ul>
           <li><b>Thông tin tài khoản Google</b> khi bạn đăng nhập: địa chỉ email, tên và ảnh đại diện. Web không nhận và không lưu mật khẩu Google của bạn.</li>
-          <li><b>Dữ liệu bạn tự nhập</b>: thông tin lô hàng (mã lô, tuyến, đối tác, hàng hóa, ngày, chi phí, thuế suất, ghi chú) và danh mục chứng từ.</li>
+          <li><b>Dữ liệu bạn tự nhập</b>: thông tin lô hàng (mã lô, tuyến, đối tác, hàng hóa, ngày, chi phí, thuế suất, ghi chú) , danh mục chứng từ, công nợ/thanh toán và các file chứng từ bạn đính kèm.</li>
           <li><b>Cookie đăng nhập</b>: một cookie phiên để giữ trạng thái đăng nhập. Web không dùng cookie quảng cáo hay theo dõi.</li>
         </ul>
 
@@ -22,7 +22,7 @@ export default function PrivacyPage() {
         <p>Dữ liệu chỉ dùng để nhận diện bạn khi đăng nhập và hiển thị, tính toán, xuất báo cáo cho chính các lô hàng của bạn. Mỗi tài khoản chỉ xem được dữ liệu của mình.</p>
 
         <h2>3. Chia sẻ dữ liệu</h2>
-        <p>Chúng tôi không bán, không cho thuê và không chia sẻ dữ liệu của bạn cho bên thứ ba vì mục đích quảng cáo. Dữ liệu được lưu trữ và xử lý qua các nhà cung cấp hạ tầng: Vercel (máy chủ web) và Neon (cơ sở dữ liệu PostgreSQL). Google chỉ dùng để xác thực đăng nhập và gửi email nhắc (nếu bạn bật). Bản đồ tuyến tải hình nền bản đồ từ máy chủ OpenStreetMap; khi đó trình duyệt của bạn gửi tới OpenStreetMap địa chỉ IP và vùng bản đồ đang xem, không gửi dữ liệu lô hàng.</p>
+        <p>Chúng tôi không bán, không cho thuê và không chia sẻ dữ liệu của bạn cho bên thứ ba vì mục đích quảng cáo. Dữ liệu được lưu trữ và xử lý qua các nhà cung cấp hạ tầng: Vercel (máy chủ web) và Neon (cơ sở dữ liệu PostgreSQL). Google chỉ dùng để xác thực đăng nhập và gửi email nhắc (nếu bạn bật). Bản đồ tuyến tải hình nền bản đồ từ máy chủ OpenStreetMap; khi đó trình duyệt của bạn gửi tới OpenStreetMap địa chỉ IP và vùng bản đồ đang xem, không gửi dữ liệu lô hàng. File chứng từ bạn đính kèm được lưu trong cơ sở dữ liệu của tài khoản bạn, chỉ bạn tải về được, và bị xóa cùng lô hàng khi bạn xóa lô.</p>
 
         <h2>4. Sử dụng dữ liệu từ Google</h2>
         <p>Web chỉ yêu cầu các quyền cơ bản <i>openid</i>, <i>email</i> và <i>profile</i>. Việc sử dụng thông tin nhận từ Google API tuân thủ Google API Services User Data Policy, bao gồm các yêu cầu về Limited Use.</p>

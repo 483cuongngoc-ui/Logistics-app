@@ -14,6 +14,7 @@ import { docExpiryStatus, docExpiryText } from "@/lib/docexpiry";
 import RouteMap from "@/components/RouteMap";
 import { customCoords, mapData } from "@/lib/maproutes";
 import { savePlaceCoord, deletePlaceCoord } from "../shipments/actions";
+import { duePayments, outstanding, sumText, money, KIND_LABEL } from "@/lib/payments";
 
 function CostTable({ rows }: { rows: GroupRow[] }) {
   const top = rows.slice(0, 6);
@@ -118,6 +119,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     .sort((a, b) => a.eta!.getTime() - b.eta!.getTime());
   const freeTime = freeTimeStatus(list, opt, today);
   const docAlerts = docExpiryStatus(list, opt.docWarnDays, today);
+  const payments = await prisma.payment.findMany({ where: { userEmail: email }, include: { shipment: { select: { id: true, code: true } } } });
+  const payDue = duePayments(payments, opt.docWarnDays, today);
+  const owe = outstanding(payments);
   const overdue = freeTime.filter((x) => x.level === "bad").length;
   const nearDue = freeTime.filter((x) => x.level === "warn").length;
   // Thời gian giải phóng hàng (từ ngày đến tới khi thông quan, lấy hàng) và thời gian hoàn tất trả rỗng / nhận hàng
@@ -264,6 +268,36 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </p>
       </div>
 
+      <div className="card" style={{ marginTop: 16 }} id="congno">
+        <h2 style={{ margin: 0 }}>Công nợ đến hạn</h2>
+        <p className="small muted" style={{ margin: "4px 0 8px" }}>
+          Còn phải trả: <b>{sumText(owe.PAYABLE)}</b> · Còn phải thu: <b>{sumText(owe.RECEIVABLE)}</b>.
+          {" "}Danh sách dưới đây là các khoản chưa thanh toán đã quá hạn hoặc còn ≤ {opt.docWarnDays} ngày.
+          {" "}{payDue.filter((x) => x.level === "bad").length > 0 && <span className="badge bad">{payDue.filter((x) => x.level === "bad").length} khoản quá hạn</span>}
+        </p>
+        {payDue.length === 0 ? (
+          <p className="muted small" style={{ margin: 0 }}>{payments.length ? "Không có khoản nào sắp đến hạn." : "Chưa có khoản công nợ nào. Thêm ở thẻ “Công nợ & thanh toán” trong trang chi tiết lô hàng."}</p>
+        ) : (
+          <div style={{ overflowX: "auto" }}>
+            <table className="t">
+              <thead><tr><th>Lô hàng</th><th>Loại</th><th>Đối tượng / nội dung</th><th className="num">Số tiền</th><th>Hạn</th><th>Trạng thái</th></tr></thead>
+              <tbody>
+                {payDue.map((x) => (
+                  <tr key={x.p.id}>
+                    <td><Link href={`/shipments/${x.p.shipment.id}#congno`}>{x.p.shipment.code}</Link></td>
+                    <td><span className={`badge ${x.p.kind === "PAYABLE" ? "exp" : "imp"}`}>{KIND_LABEL[x.p.kind]}</span></td>
+                    <td className="small">{[x.p.party, x.p.description, x.p.method].filter(Boolean).join(" · ") || "—"}</td>
+                    <td className="num">{money(x.p.amount, x.p.currency)}</td>
+                    <td className="small">{fmtDate(x.p.dueDate)}</td>
+                    <td><span className={`badge ${x.level}`}>{x.text}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
       <div className="card" style={{ marginTop: 16 }} id="chungtu">
         <div className="page-head" style={{ marginBottom: 8, alignItems: "flex-start" }}>
           <div>
@@ -274,7 +308,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             </p>
           </div>
           <form className="small" action={saveDocWarn} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <label style={LBL}>Báo trước <input name="docWarnDays" type="number" min="0" max="180" defaultValue={opt.docWarnDays} style={{ width: 64, padding: "4px 6px" }} /> ngày</label>
+            <label style={LBL}>Báo trước <input name="docWarnDays" type="number" min="0" max="180" defaultValue={opt.docWarnDays} style={{ width: 64, padding: "4px 6px" }} /> ngày <span className="muted">(áp dụng cả công nợ)</span></label>
             <button className="btn ghost sm" type="submit">Lưu</button>
           </form>
         </div>

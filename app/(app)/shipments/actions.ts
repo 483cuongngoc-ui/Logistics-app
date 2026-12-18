@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireEmail } from "@/lib/session";
 import { defaultDocuments, SEA_ONLY } from "@/lib/process";
-import { sampleDocExpiry, sampleShipments } from "@/lib/sample";
+import { sampleDocExpiry, samplePayments, sampleShipments } from "@/lib/sample";
 import { readStepDates, todayISO } from "@/lib/steps";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
@@ -253,6 +253,7 @@ export async function createSampleData() {
             expiresAt: sampleDocExpiry("docExpiry" in s ? s.docExpiry : undefined, name),
           })),
         },
+        payments: { create: samplePayments(s.data.code).map((p) => ({ ...p, userEmail: email })) },
       },
     });
   }
@@ -316,4 +317,85 @@ export async function deletePlaceCoord(f: FormData) {
   const code = str(f, "code").toUpperCase();
   await prisma.placeCoord.deleteMany({ where: { userEmail: email, code } });
   refresh();
+}
+
+/* ---------- File đính kèm ---------- */
+
+export async function uploadAttachments(shipmentId: string, f: FormData) {
+  const email = await requireEmail();
+  await owned(shipmentId, email);
+  const { checkFile, cleanName, MAX_FILE, USER_QUOTA, MAX_FILES_PER_SHIPMENT } = await import("@/lib/files");
+  const files = f.getAll("files").filter((x): x is File => typeof x === "object" && x !== null && "arrayBuffer" in x && x.size > 0);
+  let msg = "";
+  if (!files.length) msg = "chon-file";
+  else {
+    const used = (await prisma.attachment.aggregate({ where: { userEmail: email }, _sum: { size: true } }))._sum.size ?? 0;
+    const count = await prisma.attachment.count({ where: { shipmentId } });
+    const total = files.reduce((a, x) => a + x.size, 0);
+    if (files.some((x) => x.size > MAX_FILE)) msg = "qua-lon";
+    else if (used + total > USER_QUOTA) msg = "het-dung-luong";
+    else if (count + files.length > MAX_FILES_PER_SHIPMENT) msg = "qua-nhieu";
+    else {
+      const rows: { name: string; mime: string; size: number; data: Uint8Array<ArrayBuffer> }[] = [];
+      for (const x of files) {
+        const buf = new Uint8Array(await x.arrayBuffer());
+        const name = cleanName(x.name);
+        const mime = checkFile(name, buf);
+        if (!mime) { msg = "sai-dinh-dang"; break; }
+        rows.push({ name, mime, size: buf.length, data: buf });
+      }
+      if (!msg) {
+        await prisma.attachment.createMany({ data: rows.map((r) => ({ ...r, shipmentId, userEmail: email })) });
+        msg = "ok-" + rows.length;
+      }
+    }
+  }
+  revalidatePath(`/shipments/${shipmentId}`);
+  redirect(`/shipments/${shipmentId}?file=${msg}#tep`);
+}
+
+export async function deleteAttachment(shipmentId: string, attId: string) {
+  const email = await requireEmail();
+  await prisma.attachment.deleteMany({ where: { id: attId, shipmentId, userEmail: email } });
+  revalidatePath(`/shipments/${shipmentId}`);
+}
+
+/* ---------- Công nợ / thanh toán ---------- */
+
+export async function addPayment(shipmentId: string, f: FormData) {
+  const email = await requireEmail();
+  await owned(shipmentId, email);
+  const { METHODS, CURRENCIES } = await import("@/lib/payments");
+  const amount = num(f, "amount");
+  if (!(amount > 0)) return;
+  const currency = CURRENCIES.includes(str(f, "currency")) ? str(f, "currency") : "USD";
+  const method = METHODS.includes(str(f, "method")) ? str(f, "method") : "";
+  await prisma.payment.create({
+    data: {
+      shipmentId,
+      userEmail: email,
+      kind: str(f, "kind") === "RECEIVABLE" ? "RECEIVABLE" : "PAYABLE",
+      party: str(f, "party").slice(0, 120),
+      description: str(f, "description").slice(0, 200),
+      amount,
+      currency,
+      method,
+      dueDate: date(f, "dueDate"),
+    },
+  });
+  refresh(shipmentId);
+}
+
+export async function togglePaid(shipmentId: string, paymentId: string) {
+  const email = await requireEmail();
+  const p = await prisma.payment.findFirst({ where: { id: paymentId, shipmentId, userEmail: email } });
+  if (!p) return;
+  await prisma.payment.update({ where: { id: p.id }, data: { paidAt: p.paidAt ? null : new Date(todayISO() + "T00:00:00Z") } });
+  refresh(shipmentId);
+}
+
+export async function deletePayment(shipmentId: string, paymentId: string) {
+  const email = await requireEmail();
+  await prisma.payment.deleteMany({ where: { id: paymentId, shipmentId, userEmail: email } });
+  refresh(shipmentId);
 }

@@ -40,6 +40,8 @@ model Shipment {
   stepDates      Json       @default("{}") // { "13": "2026-12-20" }: ngày hoàn thành từng bước
   isSample       Boolean    @default(false)
   documents      Document[]
+  attachments    Attachment[]
+  payments       Payment[]
   createdAt      DateTime   @default(now())
   updatedAt      DateTime   @updatedAt
 
@@ -54,6 +56,42 @@ model Document {
   received   Boolean  @default(false)
   expiresAt  DateTime? // ngày hết hạn hiệu lực (C/O, giấy phép, L/C…)
   sortOrder  Int      @default(0)
+}
+
+/// File chứng từ đính kèm (bản scan PDF/ảnh, Excel, Word). Lưu thẳng trong Postgres, giới hạn dung lượng.
+model Attachment {
+  id         String   @id @default(cuid())
+  shipmentId String
+  shipment   Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  userEmail  String
+  name       String
+  mime       String
+  size       Int
+  data       Bytes
+  createdAt  DateTime @default(now())
+
+  @@index([shipmentId])
+  @@index([userEmail])
+}
+
+/// Công nợ của lô hàng: phải trả (PAYABLE) cho hãng tàu, forwarder, nhà cung cấp… hoặc phải thu (RECEIVABLE) từ khách.
+model Payment {
+  id          String    @id @default(cuid())
+  shipmentId  String
+  shipment    Shipment  @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  userEmail   String
+  kind        String    // PAYABLE | RECEIVABLE
+  party       String    @default("")
+  description String    @default("")
+  amount      Float     @default(0)
+  currency    String    @default("USD")
+  method      String    @default("") // T/T, L/C, D/P, D/A, tiền mặt…
+  dueDate     DateTime?
+  paidAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([userEmail])
+  @@index([shipmentId])
 }
 
 /// Cài đặt riêng của từng người dùng (free time mặc định, nhận email nhắc).

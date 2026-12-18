@@ -114,3 +114,12 @@ th .sortlink:hover{color:var(--primary)}
 .routemap{width:100%;border:1px solid var(--line);border-radius:8px;overflow:hidden;z-index:0;position:relative}
 .map-filters{flex-wrap:wrap;align-items:center;margin-bottom:10px}
 .map-filters select{width:auto}
+
+/* Công nợ & file đính kèm */
+.payform { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.payform input, .payform select { width: auto; flex: 1 1 140px; min-width: 0; }
+.payform input[name=amount] { flex: 0 1 120px; }
+.payform label { display: flex; align-items: center; gap: 6px; }
+ul.files { list-style: none; padding: 0; margin: 0; }
+ul.files li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line, #e5e7eb); flex-wrap: wrap; }
+ul.files li > a:first-child { flex: 1 1 220px; word-break: break-word; }

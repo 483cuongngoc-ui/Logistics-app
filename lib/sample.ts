@@ -76,3 +76,27 @@ function withStepDates<T extends { data: { direction: string; etd: Date | null; 
     return { ...x, data: { ...x.data, stepDates } };
   });
 }
+
+const dd = (n: number) => {
+  const t = new Date();
+  return new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate() + n));
+};
+
+/** Công nợ mẫu (số liệu giả định) cho vài lô, để thẻ “Công nợ đến hạn” có dữ liệu minh họa. */
+export function samplePayments(code: string) {
+  const P = (kind: string, party: string, description: string, amount: number, currency: string, method: string, due: number, paid?: number) =>
+    ({ kind, party, description, amount, currency, method, dueDate: dd(due), paidAt: paid == null ? null : dd(paid) });
+  const map: Record<string, ReturnType<typeof P>[]> = {
+    "MAU-NK-003": [
+      P("PAYABLE", "Công ty D (Thái Lan)", "Tiền hàng – thanh toán L/C trả ngay", 32000, "USD", "L/C", 5),
+      P("PAYABLE", "Forwarder (giả định)", "Local charges + phí D/O", 6500000, "VND", "T/T", 4),
+    ],
+    "MAU-XK-002": [
+      P("RECEIVABLE", "Công ty E (Nhật Bản)", "Đặt cọc 30%", 6600, "USD", "T/T", -10, -9),
+      P("RECEIVABLE", "Công ty E (Nhật Bản)", "70% còn lại sau khi giao hàng", 15400, "USD", "T/T", 20),
+    ],
+    "MAU-NK-005": [P("PAYABLE", "Hãng tàu (giả định)", "Cước O/F + THC", 1300, "USD", "T/T", -2)],
+    "MAU-XK-001": [P("RECEIVABLE", "Công ty C (Hà Lan)", "Tiền hàng – D/P", 48000, "USD", "D/P", -40, -33)],
+  };
+  return map[code] ?? [];
+}

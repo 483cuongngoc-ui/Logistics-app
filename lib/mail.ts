@@ -3,6 +3,7 @@ import { prisma } from "./db";
 import { fmtDate } from "./format";
 import { freeTimeStatus } from "./demdet";
 import { docExpiryStatus, docExpiryText } from "./docexpiry";
+import { duePayments, money, KIND_LABEL } from "./payments";
 import { getSettings, mailConfigured } from "./settings";
 
 /**
@@ -47,7 +48,12 @@ export async function buildAlert(email: string, today = new Date()) {
   });
   const items = freeTimeStatus(list, opt, today).filter((x) => x.level !== "ok");
   const docs = docExpiryStatus(list, opt.docWarnDays, today);
-  if (items.length === 0 && docs.length === 0) return null;
+  const pays = duePayments(
+    await prisma.payment.findMany({ where: { userEmail: email }, include: { shipment: { select: { id: true, code: true } } } }),
+    opt.docWarnDays,
+    today,
+  );
+  if (items.length === 0 && docs.length === 0 && pays.length === 0) return null;
 
   const bad = items.filter((x) => x.level === "bad").length;
   const warn = items.length - bad;
@@ -56,6 +62,7 @@ export async function buildAlert(email: string, today = new Date()) {
     bad ? `${bad} lô quá free time` : "",
     warn ? `${warn} lô sắp hết free time` : "",
     docs.length ? `${docs.length} chứng từ sắp/đã hết hạn` : "",
+    pays.length ? `${pays.length} khoản thanh toán đến hạn` : "",
   ].filter(Boolean);
   const subject = `[Logistics Hub] ${parts.join(", ")}`;
 
@@ -99,10 +106,30 @@ export async function buildAlert(email: string, today = new Date()) {
 </tr></thead><tbody>${docRows}</tbody></table>`
     : "";
 
+  const payRows = pays
+    .map((x) => `<tr>
+<td style="${TD}"><a href="${url}/shipments/${x.p.shipment.id}">${esc(x.p.shipment.code)}</a></td>
+<td style="${TD}">${KIND_LABEL[x.p.kind]}</td>
+<td style="${TD}">${esc([x.p.party, x.p.description, x.p.method].filter(Boolean).join(" · ") || "—")}</td>
+<td style="${TD};text-align:right">${money(x.p.amount, x.p.currency)}</td>
+<td style="${TD}">${fmtDate(x.p.dueDate)}</td>
+<td style="${TD};color:${color(x.left ?? 0)};font-weight:600">${x.text}</td>
+</tr>`)
+    .join("");
+  const payHtml = pays.length
+    ? `<h3 style="font-size:15px;margin:16px 0 6px">Công nợ đến hạn</h3>
+<p>Các khoản chưa thanh toán đã quá hạn hoặc còn ≤ ${opt.docWarnDays} ngày.</p>
+<table style="border-collapse:collapse;font-size:13px">
+<thead><tr style="background:#f3f4f6;text-align:left">
+<th style="${TH}">Mã lô</th><th style="${TH}">Loại</th><th style="${TH}">Đối tượng / nội dung</th><th style="${TH}">Số tiền</th><th style="${TH}">Hạn</th><th style="${TH}">Tình trạng</th>
+</tr></thead><tbody>${payRows}</tbody></table>`
+    : "";
+
   const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1f2937">
 <p>Chào bạn,</p>
 ${ftHtml}
 ${docHtml}
+${payHtml}
 <p style="margin-top:16px"><a href="${url}/dashboard">Mở bảng điều khiển</a></p>
 <p style="color:#6b7280;font-size:12px">Số ngày free time lấy theo cài đặt của bạn (biển ${opt.freeSea} ngày, hàng không ${opt.freeAir} ngày) hoặc theo ghi chú "free time N" của từng lô. Hãy đối chiếu với thông báo hàng đến (A/N) và hợp đồng với hãng tàu.<br>
 Tắt thư nhắc: bỏ chọn "Email nhắc mỗi sáng" trên bảng điều khiển.</p>
@@ -113,11 +140,13 @@ Tắt thư nhắc: bỏ chọn "Email nhắc mỗi sáng" trên bảng điều k
     ...items.map((x) => `- ${x.s.code}: ${x.phase}, hạn cuối ${fmtDate(x.deadline)}, ${statusText(x.left ?? 0).toLowerCase()}`),
     ...(docs.length ? ["", "Chứng từ sắp hết hạn:"] : []),
     ...docs.map((x) => `- ${x.s.code}: ${x.d.name}, hết hạn ${fmtDate(x.d.expiresAt)}, ${docExpiryText(x.left).toLowerCase()}`),
+    ...(pays.length ? ["", "Công nợ đến hạn:"] : []),
+    ...pays.map((x) => `- ${x.p.shipment.code}: ${KIND_LABEL[x.p.kind]} ${money(x.p.amount, x.p.currency)}${x.p.party ? " – " + x.p.party : ""}, hạn ${fmtDate(x.p.dueDate)}, ${x.text.toLowerCase()}`),
     "",
     `Bảng điều khiển: ${url}/dashboard`,
   ].join("\n");
 
-  return { subject, html, text, count: items.length + docs.length };
+  return { subject, html, text, count: items.length + docs.length + pays.length };
 }
 
 export async function sendMail(to: string, msg: { subject: string; html: string; text: string }) {

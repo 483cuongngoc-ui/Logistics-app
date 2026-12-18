@@ -21,10 +21,11 @@ const nextConfig: NextConfig = {
       "object-src 'none'",
     ].join("; ");
     return [
+      // File đính kèm (/api/files/…) tự đặt CSP riêng (sandbox cho ảnh, cho phép trình xem PDF).
+      { source: "/((?!api/files/).*)", headers: [{ key: "Content-Security-Policy", value: csp }] },
       {
         source: "/:path*",
         headers: [
-          { key: "Content-Security-Policy", value: csp },
           { key: "X-Frame-Options", value: "DENY" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
