@@ -7,6 +7,10 @@ import { requireEmail } from "@/lib/session";
 import { defaultDocuments, SEA_ONLY } from "@/lib/process";
 import { sampleDocExpiry, samplePayments, sampleShipments } from "@/lib/sample";
 import { readStepDates, todayISO } from "@/lib/steps";
+import { need } from "@/lib/access";
+import { audit } from "@/lib/audit";
+import { getL } from "@/lib/i18n-server";
+import { randomBytes } from "node:crypto";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 const num = (f: FormData, k: string) => {
@@ -56,11 +60,15 @@ function parse(f: FormData) {
   };
 }
 
-async function owned(id: string, email: string) {
-  const s = await prisma.shipment.findFirst({ where: { id, userEmail: email } });
-  if (!s) throw new Error("Không tìm thấy lô hàng");
-  return s;
+/** Lô hàng mà người dùng có quyền sửa (chủ lô hoặc được chia sẻ quyền sửa). */
+async function editable(id: string, email: string) {
+  const r = await need(id, email, "EDIT");
+  const s = await prisma.shipment.findUniqueOrThrow({ where: { id } });
+  return { s, owner: r.owner, role: r.role };
 }
+
+const FIELD_NAMES: (keyof ReturnType<typeof parse>)[] = ["code", "direction", "mode", "incoterm", "origin", "destination", "partner", "cargo", "hsCode", "equipment", "carrier", "voyage", "blNo", "bookingNo", "containerNos", "etd", "eta", "actualArrival", "invoiceValue", "freight", "insurance", "otherCosts", "dutyRate", "vatRate", "exchangeRate", "notes"];
+const same = (a: unknown, b: unknown) => (a instanceof Date || b instanceof Date ? (a as Date | null)?.getTime() === (b as Date | null)?.getTime() : a === b);
 
 function refresh(id?: string) {
   revalidatePath("/dashboard");
@@ -71,15 +79,16 @@ function refresh(id?: string) {
 export interface FormState { error: string; values: Record<string, string>; n: number }
 
 /** Kiểm tra trước khi lưu; trả lại lỗi kèm dữ liệu đã nhập để người dùng không phải gõ lại. */
-async function validate(email: string, data: ReturnType<typeof parse>, f: FormData, prev: FormState | null, id?: string): Promise<FormState | null> {
+async function validate(owner: string, data: ReturnType<typeof parse>, f: FormData, prev: FormState | null, id?: string): Promise<FormState | null> {
+  const { L } = await getL();
   const errors: string[] = [];
   const dup = await prisma.shipment.findFirst({
-    where: { userEmail: email, code: { equals: data.code, mode: "insensitive" }, ...(id ? { NOT: { id } } : {}) },
+    where: { userEmail: owner, code: { equals: data.code, mode: "insensitive" }, ...(id ? { NOT: { id } } : {}) },
     select: { id: true },
   });
-  if (dup) errors.push(`Mã lô “${data.code}” đã tồn tại. Hãy dùng mã khác.`);
-  if (data.etd && data.eta && data.eta < data.etd) errors.push("ETA (dự kiến đến) không được trước ETD (dự kiến đi).");
-  if (data.etd && data.actualArrival && data.actualArrival < data.etd) errors.push("Ngày đến thực tế không được trước ETD.");
+  if (dup) errors.push(L(`Mã lô “${data.code}” đã tồn tại. Hãy dùng mã khác.`, `Shipment code “${data.code}” already exists. Please use another code.`));
+  if (data.etd && data.eta && data.eta < data.etd) errors.push(L("ETA (dự kiến đến) không được trước ETD (dự kiến đi).", "ETA cannot be earlier than ETD."));
+  if (data.etd && data.actualArrival && data.actualArrival < data.etd) errors.push(L("Ngày đến thực tế không được trước ETD.", "Actual arrival cannot be earlier than ETD."));
   if (!errors.length) return null;
   const values: Record<string, string> = {};
   f.forEach((v, k) => { if (typeof v === "string") values[k] = v; });
@@ -100,24 +109,27 @@ export async function createShipment(prev: FormState | null, f: FormData): Promi
       },
     },
   });
+  await audit(s.id, email, "create", data.code);
   refresh();
   redirect(`/shipments/${s.id}`);
 }
 
 export async function updateShipment(id: string, prev: FormState | null, f: FormData): Promise<FormState | null> {
   const email = await requireEmail();
-  await owned(id, email);
+  const { s: old, owner } = await editable(id, email);
   const data = parse(f);
-  const bad = await validate(email, data, f, prev, id);
+  const bad = await validate(owner, data, f, prev, id);
   if (bad) return bad;
   await prisma.shipment.update({ where: { id }, data });
+  const changed = FIELD_NAMES.filter((k) => !same(old[k], data[k]));
+  if (changed.length) await audit(id, email, "update", changed.join(", "));
   refresh(id);
   redirect(`/shipments/${id}`);
 }
 
 export async function deleteShipment(id: string) {
   const email = await requireEmail();
-  await owned(id, email);
+  await need(id, email, "OWNER");
   await prisma.shipment.delete({ where: { id } });
   refresh();
   redirect("/shipments");
@@ -126,8 +138,8 @@ export async function deleteShipment(id: string) {
 /** Nhân bản lô: giữ thông tin thương mại, tuyến, chi phí và danh mục chứng từ; bỏ ngày, tiến độ và số tham chiếu riêng của chuyến. */
 export async function duplicateShipment(id: string) {
   const email = await requireEmail();
-  const s = await prisma.shipment.findFirst({ where: { id, userEmail: email }, include: { documents: { orderBy: { sortOrder: "asc" } } } });
-  if (!s) throw new Error("Không tìm thấy lô hàng");
+  await need(id, email, "VIEW");
+  const s = await prisma.shipment.findUniqueOrThrow({ where: { id }, include: { documents: { orderBy: { sortOrder: "asc" } } } });
   const base = `${s.code}-COPY`;
   let code = base;
   for (let i = 2; await prisma.shipment.findFirst({ where: { userEmail: email, code: { equals: code, mode: "insensitive" } }, select: { id: true } }); i++) {
@@ -158,13 +170,14 @@ export async function duplicateShipment(id: string) {
       documents: { create: s.documents.map((d, i) => ({ name: d.name, sortOrder: i })) },
     },
   });
+  await audit(c.id, email, "duplicate", s.code);
   refresh();
   redirect(`/shipments/${c.id}/edit`);
 }
 
 export async function toggleStep(id: string, step: number) {
   const email = await requireEmail();
-  const s = await owned(id, email);
+  const { s } = await editable(id, email);
   const set = new Set(s.completedSteps);
   const dates = readStepDates(s.stepDates);
   if (set.has(step)) {
@@ -175,12 +188,13 @@ export async function toggleStep(id: string, step: number) {
     dates[String(step)] = todayISO(); // ghi ngày hoàn thành, sửa lại được trên trang lô hàng
   }
   await prisma.shipment.update({ where: { id }, data: { completedSteps: [...set].sort((a, b) => a - b), stepDates: dates } });
+  await audit(id, email, set.has(step) ? "step_done" : "step_undo", String(step));
   refresh(id);
 }
 
 export async function setStepDate(id: string, step: number, f: FormData) {
   const email = await requireEmail();
-  const s = await owned(id, email);
+  const { s } = await editable(id, email);
   const v = str(f, "date");
   const dates = readStepDates(s.stepDates);
   const set = new Set(s.completedSteps);
@@ -191,23 +205,28 @@ export async function setStepDate(id: string, step: number, f: FormData) {
     delete dates[String(step)];
   }
   await prisma.shipment.update({ where: { id }, data: { completedSteps: [...set].sort((a, b) => a - b), stepDates: dates } });
+  await audit(id, email, "step_date", `${step}: ${v || "—"}`);
   refresh(id);
 }
 
 export async function toggleDocument(shipmentId: string, docId: string) {
   const email = await requireEmail();
-  await owned(shipmentId, email);
+  await editable(shipmentId, email);
   const d = await prisma.document.findFirst({ where: { id: docId, shipmentId } });
   if (!d) return;
   await prisma.document.update({ where: { id: docId }, data: { received: !d.received } });
+  await audit(shipmentId, email, d.received ? "doc_missing" : "doc_received", d.name);
   refresh(shipmentId);
 }
 
 /** Ngày hết hạn của chứng từ (để trống = bỏ theo dõi hạn). */
 export async function setDocExpiry(shipmentId: string, docId: string, f: FormData) {
   const email = await requireEmail();
-  await owned(shipmentId, email);
+  await editable(shipmentId, email);
+  const d = await prisma.document.findFirst({ where: { id: docId, shipmentId }, select: { name: true } });
+  if (!d) return;
   await prisma.document.updateMany({ where: { id: docId, shipmentId }, data: { expiresAt: date(f, "expiresAt") } });
+  await audit(shipmentId, email, "doc_expiry", `${d.name}: ${str(f, "expiresAt") || "—"}`);
   refresh(shipmentId);
 }
 
@@ -222,18 +241,22 @@ export async function saveDocWarn(f: FormData) {
 
 export async function addDocument(shipmentId: string, f: FormData) {
   const email = await requireEmail();
-  await owned(shipmentId, email);
-  const name = str(f, "name");
+  await editable(shipmentId, email);
+  const name = str(f, "name").slice(0, 200);
   if (!name) return;
   const count = await prisma.document.count({ where: { shipmentId } });
   await prisma.document.create({ data: { shipmentId, name, sortOrder: count } });
+  await audit(shipmentId, email, "doc_add", name);
   refresh(shipmentId);
 }
 
 export async function removeDocument(shipmentId: string, docId: string) {
   const email = await requireEmail();
-  await owned(shipmentId, email);
+  await editable(shipmentId, email);
+  const d = await prisma.document.findFirst({ where: { id: docId, shipmentId }, select: { name: true } });
+  if (!d) return;
   await prisma.document.deleteMany({ where: { id: docId, shipmentId } });
+  await audit(shipmentId, email, "doc_remove", d.name);
   refresh(shipmentId);
 }
 
@@ -287,7 +310,7 @@ export async function sendTestAlert() {
     try {
       const alert = await buildAlert(email);
       if (!alert) result = "none";
-      else await sendMail(email, { ...alert, subject: "[Thử] " + alert.subject });
+      else await sendMail(email, { ...alert, subject: (alert.lang === "en" ? "[Test] " : "[Thử] ") + alert.subject });
     } catch (e) {
       console.error("test mail failed", e instanceof Error ? e.message : e);
       result = "error";
@@ -323,13 +346,13 @@ export async function deletePlaceCoord(f: FormData) {
 
 export async function uploadAttachments(shipmentId: string, f: FormData) {
   const email = await requireEmail();
-  await owned(shipmentId, email);
+  const { owner } = await editable(shipmentId, email);
   const { checkFile, cleanName, MAX_FILE, USER_QUOTA, MAX_FILES_PER_SHIPMENT } = await import("@/lib/files");
   const files = f.getAll("files").filter((x): x is File => typeof x === "object" && x !== null && "arrayBuffer" in x && x.size > 0);
   let msg = "";
   if (!files.length) msg = "chon-file";
   else {
-    const used = (await prisma.attachment.aggregate({ where: { userEmail: email }, _sum: { size: true } }))._sum.size ?? 0;
+    const used = (await prisma.attachment.aggregate({ where: { userEmail: owner }, _sum: { size: true } }))._sum.size ?? 0;
     const count = await prisma.attachment.count({ where: { shipmentId } });
     const total = files.reduce((a, x) => a + x.size, 0);
     if (files.some((x) => x.size > MAX_FILE)) msg = "qua-lon";
@@ -345,7 +368,8 @@ export async function uploadAttachments(shipmentId: string, f: FormData) {
         rows.push({ name, mime, size: buf.length, data: buf });
       }
       if (!msg) {
-        await prisma.attachment.createMany({ data: rows.map((r) => ({ ...r, shipmentId, userEmail: email })) });
+        await prisma.attachment.createMany({ data: rows.map((r) => ({ ...r, shipmentId, userEmail: owner })) });
+        await audit(shipmentId, email, "file_upload", rows.map((r) => r.name).join(", "));
         msg = "ok-" + rows.length;
       }
     }
@@ -356,7 +380,11 @@ export async function uploadAttachments(shipmentId: string, f: FormData) {
 
 export async function deleteAttachment(shipmentId: string, attId: string) {
   const email = await requireEmail();
-  await prisma.attachment.deleteMany({ where: { id: attId, shipmentId, userEmail: email } });
+  await editable(shipmentId, email);
+  const a = await prisma.attachment.findFirst({ where: { id: attId, shipmentId }, select: { name: true } });
+  if (!a) return;
+  await prisma.attachment.deleteMany({ where: { id: attId, shipmentId } });
+  await audit(shipmentId, email, "file_delete", a.name);
   revalidatePath(`/shipments/${shipmentId}`);
 }
 
@@ -364,7 +392,7 @@ export async function deleteAttachment(shipmentId: string, attId: string) {
 
 export async function addPayment(shipmentId: string, f: FormData) {
   const email = await requireEmail();
-  await owned(shipmentId, email);
+  const { owner } = await editable(shipmentId, email);
   const { METHODS, CURRENCIES } = await import("@/lib/payments");
   const amount = num(f, "amount");
   if (!(amount > 0)) return;
@@ -373,7 +401,7 @@ export async function addPayment(shipmentId: string, f: FormData) {
   await prisma.payment.create({
     data: {
       shipmentId,
-      userEmail: email,
+      userEmail: owner,
       kind: str(f, "kind") === "RECEIVABLE" ? "RECEIVABLE" : "PAYABLE",
       party: str(f, "party").slice(0, 120),
       description: str(f, "description").slice(0, 200),
@@ -383,19 +411,99 @@ export async function addPayment(shipmentId: string, f: FormData) {
       dueDate: date(f, "dueDate"),
     },
   });
+  await audit(shipmentId, email, "pay_add", `${str(f, "party")} ${amount} ${currency}`.trim());
   refresh(shipmentId);
 }
 
 export async function togglePaid(shipmentId: string, paymentId: string) {
   const email = await requireEmail();
-  const p = await prisma.payment.findFirst({ where: { id: paymentId, shipmentId, userEmail: email } });
+  await editable(shipmentId, email);
+  const p = await prisma.payment.findFirst({ where: { id: paymentId, shipmentId } });
   if (!p) return;
   await prisma.payment.update({ where: { id: p.id }, data: { paidAt: p.paidAt ? null : new Date(todayISO() + "T00:00:00Z") } });
+  await audit(shipmentId, email, p.paidAt ? "pay_unpaid" : "pay_paid", `${p.party} ${p.amount} ${p.currency}`.trim());
   refresh(shipmentId);
 }
 
 export async function deletePayment(shipmentId: string, paymentId: string) {
   const email = await requireEmail();
-  await prisma.payment.deleteMany({ where: { id: paymentId, shipmentId, userEmail: email } });
+  await editable(shipmentId, email);
+  const p = await prisma.payment.findFirst({ where: { id: paymentId, shipmentId } });
+  if (!p) return;
+  await prisma.payment.deleteMany({ where: { id: paymentId, shipmentId } });
+  await audit(shipmentId, email, "pay_delete", `${p.party} ${p.amount} ${p.currency}`.trim());
   refresh(shipmentId);
+}
+
+/* ---------- Nhật ký hành trình ---------- */
+
+export async function addEvent(shipmentId: string, f: FormData) {
+  const email = await requireEmail();
+  await editable(shipmentId, email);
+  const at = date(f, "at");
+  const description = str(f, "description").slice(0, 300);
+  if (!at || !description) return;
+  await prisma.shipmentEvent.create({ data: { shipmentId, at, location: str(f, "location").slice(0, 120), description, createdBy: email } });
+  await audit(shipmentId, email, "event_add", `${str(f, "at")} ${description}`);
+  refresh(shipmentId);
+}
+
+export async function deleteEvent(shipmentId: string, eventId: string) {
+  const email = await requireEmail();
+  await editable(shipmentId, email);
+  const e = await prisma.shipmentEvent.findFirst({ where: { id: eventId, shipmentId } });
+  if (!e) return;
+  await prisma.shipmentEvent.delete({ where: { id: e.id } });
+  await audit(shipmentId, email, "event_delete", e.description);
+  refresh(shipmentId);
+}
+
+/* ---------- Link theo dõi cho khách ---------- */
+
+export async function enableTracking(shipmentId: string) {
+  const email = await requireEmail();
+  await need(shipmentId, email, "OWNER");
+  // 24 byte ngẫu nhiên (192 bit): không đoán được; tạo lại là link cũ hết hiệu lực
+  await prisma.shipment.update({ where: { id: shipmentId }, data: { shareToken: randomBytes(24).toString("base64url") } });
+  await audit(shipmentId, email, "link_on");
+  revalidatePath(`/shipments/${shipmentId}`);
+}
+
+export async function disableTracking(shipmentId: string) {
+  const email = await requireEmail();
+  await need(shipmentId, email, "OWNER");
+  await prisma.shipment.update({ where: { id: shipmentId }, data: { shareToken: null } });
+  await audit(shipmentId, email, "link_off");
+  revalidatePath(`/shipments/${shipmentId}`);
+}
+
+/* ---------- Chia sẻ cho đồng nghiệp ---------- */
+
+export async function addShare(shipmentId: string, f: FormData) {
+  const email = await requireEmail();
+  await need(shipmentId, email, "OWNER");
+  const who = str(f, "email").toLowerCase();
+  const role = str(f, "role") === "EDIT" ? "EDIT" : "VIEW";
+  let msg = "ok";
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(who) || who.length > 200) msg = "email";
+  else if (who === email) msg = "self";
+  else if ((await prisma.shipmentShare.count({ where: { shipmentId } })) >= 20) msg = "max";
+  else {
+    await prisma.shipmentShare.upsert({ where: { shipmentId_email: { shipmentId, email: who } }, create: { shipmentId, email: who, role }, update: { role } });
+    await audit(shipmentId, email, "share_add", `${who} (${role})`);
+  }
+  revalidatePath(`/shipments/${shipmentId}`);
+  redirect(`/shipments/${shipmentId}?share=${msg}#chiase`);
+}
+
+export async function removeShare(shipmentId: string, shareId: string) {
+  const email = await requireEmail();
+  const sh = await prisma.shipmentShare.findFirst({ where: { id: shareId, shipmentId } });
+  if (!sh) return;
+  // Chủ lô gỡ bất kỳ ai; người được chia sẻ tự rời khỏi lô.
+  if (sh.email !== email) await need(shipmentId, email, "OWNER");
+  await prisma.shipmentShare.delete({ where: { id: sh.id } });
+  await audit(shipmentId, email, "share_remove", sh.email);
+  refresh(shipmentId);
+  if (sh.email === email) redirect("/shipments");
 }

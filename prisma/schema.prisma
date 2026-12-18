@@ -42,10 +42,15 @@ model Shipment {
   documents      Document[]
   attachments    Attachment[]
   payments       Payment[]
+  events         ShipmentEvent[]
+  shares         ShipmentShare[]
+  audits         AuditLog[]
+  shareToken     String?    // link theo dõi công khai cho khách hàng (null = tắt)
   createdAt      DateTime   @default(now())
   updatedAt      DateTime   @updatedAt
 
   @@index([userEmail])
+  @@index([shareToken])
 }
 
 model Document {
@@ -102,6 +107,7 @@ model UserSetting {
   warnDays    Int       @default(2) // báo trước bao nhiêu ngày
   docWarnDays Int       @default(7) // báo trước khi chứng từ hết hạn
   emailAlerts Boolean   @default(false)
+  lang        String    @default("vi") // ngôn ngữ giao diện và email: vi | en
   lastAlertAt DateTime?
   updatedAt   DateTime  @updatedAt
 }
@@ -128,4 +134,69 @@ model PlaceCoord {
   updatedAt DateTime @updatedAt
 
   @@id([userEmail, code])
+}
+
+/// Nhật ký hành trình (sự kiện vận chuyển) do người dùng ghi: tàu chạy, chuyển tải, hàng đến…; hiện cả trên link theo dõi của khách.
+model ShipmentEvent {
+  id          String   @id @default(cuid())
+  shipmentId  String
+  shipment    Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  at          DateTime
+  location    String   @default("")
+  description String
+  createdBy   String
+  createdAt   DateTime @default(now())
+
+  @@index([shipmentId])
+}
+
+/// Chia sẻ lô hàng cho đồng nghiệp: VIEW (chỉ xem) hoặc EDIT (được sửa).
+model ShipmentShare {
+  id         String   @id @default(cuid())
+  shipmentId String
+  shipment   Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  email      String
+  role       String   @default("VIEW")
+  createdAt  DateTime @default(now())
+
+  @@unique([shipmentId, email])
+  @@index([email])
+}
+
+/// Nhật ký thay đổi của lô hàng: ai làm gì, lúc nào.
+model AuditLog {
+  id         String   @id @default(cuid())
+  shipmentId String
+  shipment   Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  actor      String
+  action     String
+  detail     String   @default("")
+  createdAt  DateTime @default(now())
+
+  @@index([shipmentId, createdAt])
+}
+
+/// Thư viện mã HS riêng của người dùng: mô tả, thuế suất do người dùng tự nhập theo biểu thuế hiện hành.
+model HsCode {
+  id          String   @id @default(cuid())
+  userEmail   String
+  code        String
+  description String   @default("")
+  dutyRate    Float?
+  vatRate     Float?
+  note        String   @default("")
+  updatedAt   DateTime @updatedAt
+
+  @@unique([userEmail, code])
+}
+
+/// Tỷ giá tham khảo lấy tự động (bộ nhớ đệm), ví dụ pair = "USD-VND".
+model FxRate {
+  pair       String    @id
+  rate       Float
+  source     String
+  rateTime   DateTime? // thời điểm nguồn cập nhật tỷ giá
+  fetchedAt  DateTime
+  lastTryAt  DateTime
+  lastError  String    @default("")
 }

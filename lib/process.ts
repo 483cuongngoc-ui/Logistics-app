@@ -1,8 +1,14 @@
+import type { Lang } from "./i18n";
+
 export type Direction = "IMPORT" | "EXPORT";
 export type Mode = "SEA" | "AIR";
 
 export const DIRECTION_LABEL: Record<string, string> = { IMPORT: "Nhập khẩu", EXPORT: "Xuất khẩu" };
 export const MODE_LABEL: Record<string, string> = { SEA: "Đường biển", AIR: "Hàng không" };
+const DIRECTION_EN: Record<string, string> = { IMPORT: "Import", EXPORT: "Export" };
+const MODE_EN: Record<string, string> = { SEA: "Sea freight", AIR: "Air freight" };
+export const dirLabel = (d: string, lang: Lang = "vi") => (lang === "en" ? DIRECTION_EN : DIRECTION_LABEL)[d] ?? d;
+export const modeLabel = (m: string, lang: Lang = "vi") => (lang === "en" ? MODE_EN : MODE_LABEL)[m] ?? m;
 
 export const INCOTERMS = [
   { code: "EXW", group: "Mọi phương thức" },
@@ -20,7 +26,8 @@ export const INCOTERMS = [
 export const SEA_ONLY = ["FAS", "FOB", "CFR", "CIF"];
 
 /** Các bước quy trình theo chiều hàng và phương thức vận tải. */
-export function getSteps(direction: string, mode: string): string[] {
+export function getSteps(direction: string, mode: string, lang: Lang = "vi"): string[] {
+  if (lang === "en") return stepsEn(direction, mode);
   const sea = mode === "SEA";
   const doc = sea ? "vận đơn (B/L)" : "vận đơn hàng không (AWB)";
   const vehicle = sea ? "tàu" : "máy bay";
@@ -60,6 +67,69 @@ export function getSteps(direction: string, mode: string): string[] {
   ];
 }
 
+function stepsEn(direction: string, mode: string): string[] {
+  const sea = mode === "SEA";
+  const doc = sea ? "the bill of lading (B/L)" : "the air waybill (AWB)";
+  const vehicle = sea ? "vessel" : "aircraft";
+  if (direction === "EXPORT") {
+    return [
+      "Sign the sales contract, confirm the order",
+      "Check commodity regulations, HS code, export licence (if any)",
+      "Receive the deposit / receive and check the L/C",
+      `Book space with the ${sea ? "shipping line" : "airline"} or receive the booking from the buyer (per Incoterms)`,
+      "Prepare, pack and mark the goods",
+      sea ? "Pick up the empty container, stuff and seal it" : "Weigh, measure, label and deliver goods to the air cargo terminal",
+      "Export customs declaration and clearance",
+      sea ? "Gate in the container at the CY before closing time, send SI and VGM" : "Hand over to the airline/forwarder, security screening",
+      `Goods loaded on the ${vehicle}, receive ${doc}`,
+      "Obtain C/O and other certificates (phytosanitary, quality, insurance for CIF/CIP)",
+      "Send the document set to the buyer or present it to the bank",
+      "Collect payment, file the shipment records",
+    ];
+  }
+  return [
+    "Sign the sales contract (state the Incoterm and named place)",
+    "Check commodity regulations: HS code, duty rates, licences, specialised inspection, C/O form",
+    "Pay per contract: telegraphic transfer (T/T) or open an L/C",
+    `Book space with the ${sea ? "shipping line" : "airline"} via a forwarder (if the buyer arranges freight), notify the seller`,
+    sea ? "Seller stuffs the goods, clears export customs, gates in the container" : "Seller delivers to the airline, clears export customs",
+    `Goods loaded on the ${vehicle}, ${doc} issued`,
+    "Buy cargo insurance (if borne by the buyer)",
+    "Receive the documents (invoice, packing list, transport document, C/O…) and the pre-alert",
+    sea ? "Receive the Arrival Notice, pay freight and local charges" : "Receive the arrival notice, pay freight and airport charges",
+    sea ? "Get the Delivery Order (D/O): surrender the original B/L or telex release" : "Get the D/O from the forwarder/airline",
+    "Import customs declaration (VNACCS/VCIS), receive the inspection channel",
+    "Pay import duty and VAT; specialised inspection, physical inspection (if any)",
+    sea ? "Customs clearance, pay port charges, take the container out of the port" : "Customs clearance, collect goods at the air cargo terminal",
+    "Truck to the warehouse, check quantity and quality",
+    sea ? "Return the empty container on time, get the deposit back" : "Reconcile and pay service charges",
+    "Complete payment, file the shipment records",
+  ];
+}
+
+/** Tên tiếng Anh của các chứng từ mặc định (tên lưu trong cơ sở dữ liệu là tiếng Việt). */
+const DOC_EN: Record<string, string> = {
+  "Hợp đồng ngoại thương (Sales Contract)": "Sales Contract",
+  "Hóa đơn thương mại (Commercial Invoice)": "Commercial Invoice",
+  "Phiếu đóng gói (Packing List)": "Packing List",
+  "Vận đơn đường biển (B/L)": "Bill of Lading (B/L)",
+  "Vận đơn hàng không (AWB)": "Air Waybill (AWB)",
+  "Giấy chứng nhận xuất xứ (C/O)": "Certificate of Origin (C/O)",
+  "Chứng thư bảo hiểm (Insurance Certificate)": "Insurance Certificate",
+  "Tờ khai hải quan xuất khẩu": "Export customs declaration",
+  "Booking Confirmation": "Booking Confirmation",
+  "Chi tiết làm vận đơn (SI) và VGM": "Shipping Instructions (SI) and VGM",
+  "Chứng thư bảo hiểm (người mua mua)": "Insurance Certificate (bought by buyer)",
+  "Chứng thư bảo hiểm (người bán cung cấp)": "Insurance Certificate (provided by seller)",
+  "Giấy báo hàng đến (Arrival Notice)": "Arrival Notice",
+  "Thông báo hàng đến": "Arrival notice",
+  "Lệnh giao hàng (D/O)": "Delivery Order (D/O)",
+  "Tờ khai hải quan nhập khẩu": "Import customs declaration",
+  "Chứng từ nộp thuế": "Tax payment receipt",
+};
+/** Tên chứng từ để hiển thị: dịch tên mặc định, giữ nguyên tên người dùng tự đặt. */
+export const docName = (name: string, lang: Lang = "vi") => (lang === "en" ? DOC_EN[name] ?? name : name);
+
 /** Danh sách chứng từ mặc định cho lô hàng mới. */
 export function defaultDocuments(direction: string, mode: string, incoterm: string): string[] {
   const docs = [
@@ -82,8 +152,9 @@ export function defaultDocuments(direction: string, mode: string, incoterm: stri
   return docs;
 }
 
-export function progress(completed: number[], total: number) {
+export function progress(completed: number[], total: number, lang: Lang = "vi") {
   const done = completed.filter((s) => s >= 1 && s <= total).length;
-  const label = done === 0 ? "Chưa bắt đầu" : done >= total ? "Hoàn tất" : "Đang xử lý";
+  const en = lang === "en";
+  const label = done === 0 ? (en ? "Not started" : "Chưa bắt đầu") : done >= total ? (en ? "Completed" : "Hoàn tất") : en ? "In progress" : "Đang xử lý";
   return { done, total, pct: total ? Math.round((done / total) * 100) : 0, label };
 }

@@ -1,13 +1,18 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import QRCode from "qrcode";
 import { prisma } from "@/lib/db";
 import { requireEmail } from "@/lib/session";
-import { getSteps, progress, DIRECTION_LABEL, MODE_LABEL } from "@/lib/process";
+import { getSteps, progress, dirLabel, modeLabel, docName } from "@/lib/process";
 import { fmtDate, usd, daysBetween, inputDate } from "@/lib/format";
 import { logisticsCost } from "@/lib/calc";
 import CostTable from "@/components/CostTable";
 import ConfirmButton from "@/components/ConfirmButton";
-import { toggleStep, setStepDate, toggleDocument, addDocument, removeDocument, deleteShipment, setDocExpiry, duplicateShipment, uploadAttachments, deleteAttachment, addPayment, togglePaid, deletePayment } from "../actions";
+import {
+  toggleStep, setStepDate, toggleDocument, addDocument, removeDocument, deleteShipment, setDocExpiry, duplicateShipment,
+  uploadAttachments, deleteAttachment, addPayment, togglePaid, deletePayment, addEvent, deleteEvent, enableTracking, disableTracking,
+  addShare, removeShare,
+} from "../actions";
 import { docExpiry, docExpiryText } from "@/lib/docexpiry";
 import { readStepDates } from "@/lib/steps";
 import { freeTimeOf } from "@/lib/demdet";
@@ -15,97 +20,134 @@ import { getSettings } from "@/lib/settings";
 import RouteMap from "@/components/RouteMap";
 import { customCoords, mapData } from "@/lib/maproutes";
 import FileUpload from "@/components/FileUpload";
+import CopyButton from "@/components/CopyButton";
 import { ACCEPT, MAX_FILE, USER_QUOTA, canInline, fmtSize } from "@/lib/files";
-import { KIND_LABEL, METHODS, CURRENCIES, paymentStatus, outstanding, money, sumText } from "@/lib/payments";
+import { kindLabel, methodLabel, METHODS, CURRENCIES, paymentStatus, outstanding, money, sumText } from "@/lib/payments";
+import { roleOf, atLeast } from "@/lib/access";
+import { auditLabel } from "@/lib/audit";
+import { getL } from "@/lib/i18n-server";
+import { num } from "@/lib/i18n";
+import { carrierLinks, siteOrigin } from "@/lib/tracking";
 
-const FILE_MSG: Record<string, { cls: string; text: string }> = {
-  "chon-file": { cls: "warn", text: "Hãy chọn ít nhất một file." },
-  "qua-lon": { cls: "bad", text: `Có file vượt ${fmtSize(MAX_FILE)}. Hãy nén PDF hoặc scan ở độ phân giải thấp hơn.` },
-  "het-dung-luong": { cls: "bad", text: `Đã dùng hết dung lượng ${fmtSize(USER_QUOTA)} cho tài khoản. Hãy xóa bớt file cũ.` },
-  "qua-nhieu": { cls: "bad", text: "Mỗi lô tối đa 30 file." },
-  "sai-dinh-dang": { cls: "bad", text: "Chỉ nhận PDF, PNG, JPG, WEBP, XLSX, DOCX, và nội dung phải đúng với đuôi file." },
-};
+type SP = { file?: string; share?: string; log?: string };
 
-export default async function ShipmentPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ file?: string }> }) {
+export default async function ShipmentPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<SP> }) {
   const { id } = await params;
-  const fileMsg = (await searchParams).file ?? "";
+  const sp = await searchParams;
+  const fileMsg = sp.file ?? "";
   const email = await requireEmail();
-  const s = await prisma.shipment.findFirst({
-    where: { id, userEmail: email },
+  const { L, lang } = await getL();
+  const r = await roleOf(id, email);
+  if (!r) notFound();
+  const canEdit = atLeast(r.role, "EDIT");
+  const isOwner = r.role === "OWNER";
+  const s = await prisma.shipment.findUnique({
+    where: { id },
     include: {
       documents: { orderBy: { sortOrder: "asc" } },
       attachments: { select: { id: true, name: true, size: true, createdAt: true }, orderBy: { createdAt: "desc" } },
       payments: { orderBy: [{ dueDate: "asc" }, { createdAt: "asc" }] },
+      events: { orderBy: [{ at: "desc" }, { createdAt: "desc" }] },
+      shares: { orderBy: { createdAt: "asc" } },
+      audits: { orderBy: { createdAt: "desc" }, take: sp.log === "all" ? 500 : 15 },
+      _count: { select: { audits: true } },
     },
   });
   if (!s) notFound();
-  const usedBytes = (await prisma.attachment.aggregate({ where: { userEmail: email }, _sum: { size: true } }))._sum.size ?? 0;
+  const owner = r.owner;
+  const usedBytes = (await prisma.attachment.aggregate({ where: { userEmail: owner }, _sum: { size: true } }))._sum.size ?? 0;
   const owe = outstanding(s.payments);
-  const fm = fileMsg.startsWith("ok-") ? { cls: "ok", text: `Đã tải lên ${fileMsg.slice(3)} file.` } : FILE_MSG[fileMsg];
 
-  const steps = getSteps(s.direction, s.mode);
-  const p = progress(s.completedSteps, steps.length);
+  const FILE_MSG: Record<string, { cls: string; text: string }> = {
+    "chon-file": { cls: "warn", text: L("Hãy chọn ít nhất một file.", "Choose at least one file.") },
+    "qua-lon": { cls: "bad", text: L(`Có file vượt ${fmtSize(MAX_FILE)}. Hãy nén PDF hoặc scan ở độ phân giải thấp hơn.`, `A file exceeds ${fmtSize(MAX_FILE)}. Compress the PDF or scan at a lower resolution.`) },
+    "het-dung-luong": { cls: "bad", text: L(`Đã dùng hết dung lượng ${fmtSize(USER_QUOTA)} của chủ lô. Hãy xóa bớt file cũ.`, `The owner's ${fmtSize(USER_QUOTA)} storage is full. Delete some old files.`) },
+    "qua-nhieu": { cls: "bad", text: L("Mỗi lô tối đa 30 file.", "Up to 30 files per shipment.") },
+    "sai-dinh-dang": { cls: "bad", text: L("Chỉ nhận PDF, PNG, JPG, WEBP, XLSX, DOCX, và nội dung phải đúng với đuôi file.", "Only PDF, PNG, JPG, WEBP, XLSX and DOCX files whose content matches the extension.") },
+  };
+  const fm = fileMsg.startsWith("ok-") ? { cls: "ok", text: L(`Đã tải lên ${fileMsg.slice(3)} file.`, `Uploaded ${fileMsg.slice(3)} file(s).`) } : FILE_MSG[fileMsg];
+  const SHARE_MSG: Record<string, { cls: string; text: string }> = {
+    ok: { cls: "ok", text: L("Đã lưu chia sẻ. Người được mời đăng nhập bằng đúng email này sẽ thấy lô trong mục “Được chia sẻ với tôi”.", "Sharing saved. The invitee will see the shipment under “Shared with me” after signing in with that email.") },
+    email: { cls: "bad", text: L("Email không hợp lệ.", "Invalid email address.") },
+    self: { cls: "warn", text: L("Đây là email của chính bạn.", "That is your own email.") },
+    max: { cls: "bad", text: L("Mỗi lô chia sẻ tối đa 20 người.", "A shipment can be shared with at most 20 people.") },
+  };
+  const shareMsg = SHARE_MSG[sp.share ?? ""];
+
+  const steps = getSteps(s.direction, s.mode, lang);
+  const p = progress(s.completedSteps, steps.length, lang);
   const got = s.documents.filter((d) => d.received).length;
   const dates = readStepDates(s.stepDates);
   const opt = await getSettings(email);
-  const ft = freeTimeOf(s, opt);
-  const geo = mapData([{ ...s, done: p.done >= p.total }], (await customCoords(email)).map);
+  const ft = freeTimeOf(s, opt, new Date(), lang);
+  const geo = mapData([{ ...s, done: p.done >= p.total }], (await customCoords(owner)).map);
   let arrival: { text: string; cls: string } | null = null;
   if (s.actualArrival && s.eta) {
     const late = daysBetween(s.eta, s.actualArrival);
-    arrival = late <= 0 ? { text: "Đúng hạn", cls: "ok" } : { text: `Trễ ${late} ngày`, cls: "bad" };
+    arrival = late <= 0 ? { text: L("Đúng hạn", "On time"), cls: "ok" } : { text: L(`Trễ ${late} ngày`, `${late} day(s) late`), cls: "bad" };
   }
+  const trackUrl = s.shareToken ? `${await siteOrigin()}/track/${s.shareToken}` : "";
+  const qr = trackUrl ? await QRCode.toDataURL(trackUrl, { margin: 1, width: 160 }) : "";
+  const ext = carrierLinks(s);
+  const sea = s.mode === "SEA";
 
   return (
     <>
       <div className="page-head">
         <div>
-          <div className="small"><Link href="/shipments">← Lô hàng</Link></div>
-          <h1>{s.code} {s.isSample && <span className="badge warn">Dữ liệu mẫu</span>}</h1>
+          <div className="small"><Link href="/shipments">← {L("Lô hàng", "Shipments")}</Link></div>
+          <h1>{s.code} {s.isSample && <span className="badge warn">{L("Dữ liệu mẫu", "Sample data")}</span>}</h1>
           <div>
-            <span className={`badge ${s.direction === "IMPORT" ? "imp" : "exp"}`}>{DIRECTION_LABEL[s.direction]}</span>{" "}
-            <span className="small">{s.mode === "SEA" ? "🚢" : "✈️"} {MODE_LABEL[s.mode]} · {s.incoterm} · {s.origin || "—"} → {s.destination || "—"}</span>
+            <span className={`badge ${s.direction === "IMPORT" ? "imp" : "exp"}`}>{dirLabel(s.direction, lang)}</span>{" "}
+            <span className="small">{sea ? "🚢" : "✈️"} {modeLabel(s.mode, lang)} · {s.incoterm} · {s.origin || "—"} → {s.destination || "—"}</span>
+            {!isOwner && <> <span className="badge">{r.role === "EDIT" ? L("Được chia sẻ: sửa", "Shared: can edit") : L("Được chia sẻ: chỉ xem", "Shared: view only")} · {owner}</span></>}
           </div>
         </div>
         <div className="inline">
-          <Link className="btn ghost" href={`/shipments/${s.id}/edit`}>Sửa</Link>
+          {canEdit && <Link className="btn ghost" href={`/shipments/${s.id}/edit`}>{L("Sửa", "Edit")}</Link>}
           <form action={duplicateShipment.bind(null, s.id)}>
-            <button className="btn ghost" title="Tạo lô mới cùng tuyến, đối tác, chi phí; bỏ ngày, tiến độ và số B/L">Nhân bản</button>
+            <button className="btn ghost" title={L("Tạo lô mới cùng tuyến, đối tác, chi phí; bỏ ngày, tiến độ và số B/L", "Create a new shipment with the same route, partner and costs; dates, progress and B/L are cleared")}>{L("Nhân bản", "Duplicate")}</button>
           </form>
-          <form action={deleteShipment.bind(null, s.id)}>
-            <ConfirmButton className="btn danger" message={`Xóa lô hàng ${s.code}?`}>Xóa</ConfirmButton>
-          </form>
+          {isOwner && (
+            <form action={deleteShipment.bind(null, s.id)}>
+              <ConfirmButton className="btn danger" message={L(`Xóa lô hàng ${s.code}?`, `Delete shipment ${s.code}?`)}>{L("Xóa", "Delete")}</ConfirmButton>
+            </form>
+          )}
         </div>
       </div>
 
       <div className="grid g4" style={{ marginBottom: 16 }}>
-        <div className="card kpi"><div className="l">Tiến độ</div><div className="v">{p.pct}%</div><div className="small muted">{p.label} · {p.done}/{p.total} bước</div></div>
-        <div className="card kpi"><div className="l">Chứng từ đã có</div><div className="v">{got}/{s.documents.length}</div></div>
+        <div className="card kpi"><div className="l">{L("Tiến độ", "Progress")}</div><div className="v">{p.pct}%</div><div className="small muted">{p.label} · {p.done}/{p.total} {L("bước", "steps")}</div></div>
+        <div className="card kpi"><div className="l">{L("Chứng từ đã có", "Documents received")}</div><div className="v">{got}/{s.documents.length}</div></div>
         <div className="card kpi"><div className="l">ETD → ETA</div><div className="v" style={{ fontSize: 18 }}>{fmtDate(s.etd)} → {fmtDate(s.eta)}</div>{arrival && <span className={`badge ${arrival.cls}`}>{arrival.text} ({fmtDate(s.actualArrival)})</span>}</div>
-        <div className="card kpi"><div className="l">Chi phí logistics</div><div className="v">{usd(logisticsCost(s))}</div><div className="small muted">Cước + bảo hiểm + chi phí khác</div></div>
+        <div className="card kpi"><div className="l">{L("Chi phí logistics", "Logistics cost")}</div><div className="v">{usd(logisticsCost(s), lang)}</div><div className="small muted">{L("Cước + bảo hiểm + chi phí khác", "Freight + insurance + other costs")}</div></div>
       </div>
 
       <div className="grid g2">
         <div className="card">
-          <h2>Quy trình {DIRECTION_LABEL[s.direction].toLowerCase()} – {MODE_LABEL[s.mode].toLowerCase()}</h2>
-          <p className="small muted">Bấm vào một bước để đánh dấu hoàn thành; ngày hoàn thành tự ghi là hôm nay và sửa được ngay bên dưới bước.</p>
+          <h2>{L(`Quy trình ${dirLabel(s.direction).toLowerCase()} – ${modeLabel(s.mode).toLowerCase()}`, `${dirLabel(s.direction, lang)} process – ${modeLabel(s.mode, lang).toLowerCase()}`)}</h2>
+          {canEdit && <p className="small muted">{L("Bấm vào một bước để đánh dấu hoàn thành; ngày hoàn thành tự ghi là hôm nay và sửa được ngay bên dưới bước.", "Click a step to mark it done; today's date is recorded and can be changed below the step.")}</p>}
           <ol className="steps">
             {steps.map((t, i) => {
               const done = s.completedSteps.includes(i + 1);
+              const inner = <><span className="n">{done ? "✓" : i + 1}</span><span className="txt">{t}</span></>;
               return (
                 <li key={i}>
-                  <form action={toggleStep.bind(null, s.id, i + 1)}>
-                    <button className={`step ${done ? "done" : ""}`} type="submit">
-                      <span className="n">{done ? "✓" : i + 1}</span><span className="txt">{t}</span>
-                    </button>
-                  </form>
-                  {done && (
+                  {canEdit ? (
+                    <form action={toggleStep.bind(null, s.id, i + 1)}>
+                      <button className={`step ${done ? "done" : ""}`} type="submit">{inner}</button>
+                    </form>
+                  ) : (
+                    <div className={`step ${done ? "done" : ""}`}>{inner}</div>
+                  )}
+                  {done && canEdit && (
                     <form action={setStepDate.bind(null, s.id, i + 1)} className="stepdate">
-                      <span className="small muted">Hoàn thành ngày</span>
-                      <input type="date" name="date" defaultValue={dates[String(i + 1)] ?? ""} aria-label={`Ngày hoàn thành bước ${i + 1}`} />
-                      <button className="btn ghost sm" type="submit">Lưu ngày</button>
+                      <span className="small muted">{L("Hoàn thành ngày", "Completed on")}</span>
+                      <input type="date" name="date" defaultValue={dates[String(i + 1)] ?? ""} aria-label={L(`Ngày hoàn thành bước ${i + 1}`, `Completion date of step ${i + 1}`)} />
+                      <button className="btn ghost sm" type="submit">{L("Lưu ngày", "Save date")}</button>
                     </form>
                   )}
+                  {done && !canEdit && dates[String(i + 1)] && <div className="small muted stepdate">{L("Hoàn thành ngày", "Completed on")} {fmtDate(new Date(dates[String(i + 1)] + "T00:00:00Z"))}</div>}
                 </li>
               );
             })}
@@ -114,162 +156,289 @@ export default async function ShipmentPage({ params, searchParams }: { params: P
 
         <div className="grid" style={{ alignContent: "start" }}>
           <div className="card">
-            <h2>Checklist chứng từ</h2>
+            <h2>{L("Checklist chứng từ", "Document checklist")}</h2>
             <ul className="docs">
               {s.documents.map((d) => {
                 const ex = docExpiry(d.expiresAt, opt.docWarnDays);
+                const label = <><span className="box">{d.received ? "✓" : ""}</span>{docName(d.name, lang)}</>;
                 return (
                   <li key={d.id}>
-                    <form action={toggleDocument.bind(null, s.id, d.id)} style={{ flex: 1 }}>
-                      <button className={`doc ${d.received ? "on" : ""}`} type="submit">
-                        <span className="box">{d.received ? "✓" : ""}</span>{d.name}
-                      </button>
-                    </form>
-                    <form action={removeDocument.bind(null, s.id, d.id)}>
-                      <ConfirmButton className="x" message={`Xóa "${d.name}" khỏi checklist?`}>×</ConfirmButton>
-                    </form>
-                    <form action={setDocExpiry.bind(null, s.id, d.id)} className="docexp">
-                      <label>Hết hạn
-                        <input type="date" name="expiresAt" defaultValue={inputDate(d.expiresAt)} aria-label={`Ngày hết hạn ${d.name}`} />
-                      </label>
-                      <button className="btn ghost sm" type="submit">Lưu</button>
-                      {ex && <span className={`badge ${ex.level}`}>{docExpiryText(ex.left)}</span>}
-                    </form>
+                    {canEdit ? (
+                      <>
+                        <form action={toggleDocument.bind(null, s.id, d.id)} style={{ flex: 1 }}>
+                          <button className={`doc ${d.received ? "on" : ""}`} type="submit">{label}</button>
+                        </form>
+                        <form action={removeDocument.bind(null, s.id, d.id)}>
+                          <ConfirmButton className="x" message={L(`Xóa "${d.name}" khỏi checklist?`, `Remove "${docName(d.name, lang)}" from the checklist?`)}>×</ConfirmButton>
+                        </form>
+                        <form action={setDocExpiry.bind(null, s.id, d.id)} className="docexp">
+                          <label>{L("Hết hạn", "Expires")}
+                            <input type="date" name="expiresAt" defaultValue={inputDate(d.expiresAt)} aria-label={L(`Ngày hết hạn ${d.name}`, `Expiry date of ${docName(d.name, lang)}`)} />
+                          </label>
+                          <button className="btn ghost sm" type="submit">{L("Lưu", "Save")}</button>
+                          {ex && <span className={`badge ${ex.level}`}>{docExpiryText(ex.left, lang)}</span>}
+                        </form>
+                      </>
+                    ) : (
+                      <div className={`doc ${d.received ? "on" : ""}`} style={{ flex: 1 }}>
+                        {label}
+                        {d.expiresAt && <span className="small muted"> · {L("hết hạn", "expires")} {fmtDate(d.expiresAt)}</span>}
+                        {ex && <> <span className={`badge ${ex.level}`}>{docExpiryText(ex.left, lang)}</span></>}
+                      </div>
+                    )}
                   </li>
                 );
               })}
             </ul>
-            <p className="small muted" style={{ margin: "8px 0 0" }}>
-              Nhập <b>ngày hết hạn</b> cho chứng từ có thời hạn hiệu lực (C/O, L/C, giấy phép, kiểm dịch…) theo ngày ghi trên chứng từ.
-              Web sẽ cảnh báo trước {opt.docWarnDays} ngày.
-            </p>
-            <form action={addDocument.bind(null, s.id)} className="inline" style={{ marginTop: 12 }}>
-              <input name="name" placeholder="Thêm chứng từ (VD: Giấy chứng nhận kiểm dịch)" required />
-              <button className="btn ghost" type="submit">Thêm</button>
-            </form>
+            {canEdit && (
+              <>
+                <p className="small muted" style={{ margin: "8px 0 0" }}>
+                  {L("Nhập ngày hết hạn cho chứng từ có thời hạn hiệu lực (C/O, L/C, giấy phép, kiểm dịch…) theo ngày ghi trên chứng từ. Web sẽ cảnh báo trước ", "Enter the expiry date for time-limited documents (C/O, L/C, licences, phytosanitary…) as printed on the document. You will be warned ")}
+                  {opt.docWarnDays} {L("ngày.", "day(s) ahead.")}
+                </p>
+                <form action={addDocument.bind(null, s.id)} className="inline" style={{ marginTop: 12 }}>
+                  <input name="name" placeholder={L("Thêm chứng từ (VD: Giấy chứng nhận kiểm dịch)", "Add a document (e.g. Phytosanitary certificate)")} required />
+                  <button className="btn ghost" type="submit">{L("Thêm", "Add")}</button>
+                </form>
+              </>
+            )}
           </div>
 
           {ft && (
             <div className="card">
-              <h2>{s.mode === "SEA" ? "Free time DEM/DET" : "Lưu kho hàng không"}</h2>
+              <h2>{sea ? L("Free time DEM/DET", "DEM/DET free time") : L("Lưu kho hàng không", "Air cargo storage")}</h2>
               <table className="t"><tbody>
-                <tr><td>Ngày đến{ft.estimated && " (theo ETA)"}</td><td className="num">{fmtDate(ft.start)}</td></tr>
-                <tr><td>Free time{ft.custom && " (theo ghi chú)"}</td><td className="num">{ft.free} ngày · hạn {fmtDate(ft.deadline)}</td></tr>
-                {ft.releaseDays != null && <tr><td>Giải phóng hàng sau</td><td className="num">{ft.releaseDays} ngày ({fmtDate(ft.releasedAt)})</td></tr>}
-                <tr><td>Giai đoạn</td><td className="num">{ft.phase}</td></tr>
-                <tr className="total"><td>Đã dùng</td><td className="num">
-                  {ft.used == null ? "Chưa ghi ngày hoàn thành" : <>{ft.used} ngày{" "}
-                    <span className={`badge ${ft.level}`}>{ft.left! < 0 ? `Vượt ${-ft.left!} ngày` : ft.finished ? "Trong hạn" : ft.left === 0 ? "Hết hạn hôm nay" : `Còn ${ft.left} ngày`}</span></>}
+                <tr><td>{L("Ngày đến", "Arrival")}{ft.estimated && L(" (theo ETA)", " (by ETA)")}</td><td className="num">{fmtDate(ft.start)}</td></tr>
+                <tr><td>Free time{ft.custom && L(" (theo ghi chú)", " (from notes)")}</td><td className="num">{ft.free} {L("ngày · hạn", "days · until")} {fmtDate(ft.deadline)}</td></tr>
+                {ft.releaseDays != null && <tr><td>{L("Giải phóng hàng sau", "Released after")}</td><td className="num">{ft.releaseDays} {L("ngày", "days")} ({fmtDate(ft.releasedAt)})</td></tr>}
+                <tr><td>{L("Giai đoạn", "Stage")}</td><td className="num">{ft.phase}</td></tr>
+                <tr className="total"><td>{L("Đã dùng", "Used")}</td><td className="num">
+                  {ft.used == null ? L("Chưa ghi ngày hoàn thành", "No completion date recorded") : <>{ft.used} {L("ngày", "days")}{" "}
+                    <span className={`badge ${ft.level}`}>{ft.left! < 0 ? L(`Vượt ${-ft.left!} ngày`, `${-ft.left!} day(s) over`) : ft.finished ? L("Trong hạn", "Within free time") : ft.left === 0 ? L("Hết hạn hôm nay", "Ends today") : L(`Còn ${ft.left} ngày`, `${ft.left} day(s) left`)}</span></>}
                 </td></tr>
               </tbody></table>
-              {ft.left != null && ft.left < 0 && <p className="small muted">Số ngày vượt × đơn giá DEM/DET trong biểu phí hãng tàu (hoặc phí lưu kho) = chi phí phát sinh; nên cộng vào “Chi phí khác”.</p>}
+              {ft.left != null && ft.left < 0 && <p className="small muted">{L("Số ngày vượt × đơn giá DEM/DET trong biểu phí hãng tàu (hoặc phí lưu kho) = chi phí phát sinh; nên cộng vào “Chi phí khác”.", "Days over × the DEM/DET (or storage) tariff of the carrier = extra cost; add it to “Other costs”.")}</p>}
             </div>
           )}
 
           <div className="card">
-            <h2>Thông tin lô hàng</h2>
+            <h2>{L("Thông tin lô hàng", "Shipment details")}</h2>
             <dl className="dl">
-              <dt>Đối tác</dt><dd>{s.partner || "—"}</dd>
-              <dt>Hàng hóa</dt><dd>{s.cargo || "—"}</dd>
-              <dt>Mã HS</dt><dd>{s.hsCode || "—"}</dd>
-              <dt>Container / trọng lượng</dt><dd>{s.equipment || "—"}</dd>
-              <dt>Hãng vận chuyển</dt><dd>{s.carrier || "—"}</dd>
-              <dt>{s.mode === "SEA" ? "Tàu / chuyến" : "Chuyến bay"}</dt><dd>{s.voyage || "—"}</dd>
-              <dt>{s.mode === "SEA" ? "Số B/L" : "Số AWB"}</dt><dd>{s.blNo || "—"}</dd>
+              <dt>{L("Đối tác", "Partner")}</dt><dd>{s.partner || "—"}</dd>
+              <dt>{L("Hàng hóa", "Cargo")}</dt><dd>{s.cargo || "—"}</dd>
+              <dt>{L("Mã HS", "HS code")}</dt><dd>{s.hsCode || "—"}</dd>
+              <dt>{L("Container / trọng lượng", "Containers / weight")}</dt><dd>{s.equipment || "—"}</dd>
+              <dt>{L("Hãng vận chuyển", "Carrier")}</dt><dd>{s.carrier || "—"}</dd>
+              <dt>{sea ? L("Tàu / chuyến", "Vessel / voyage") : L("Chuyến bay", "Flight")}</dt><dd>{s.voyage || "—"}</dd>
+              <dt>{sea ? L("Số B/L", "B/L no.") : L("Số AWB", "AWB no.")}</dt><dd>{s.blNo || "—"}</dd>
               <dt>Booking</dt><dd>{s.bookingNo || "—"}</dd>
-              {s.mode === "SEA" && <><dt>Số container</dt><dd style={{ wordBreak: "break-word" }}>{s.containerNos || "—"}</dd></>}
-              <dt>Ghi chú</dt><dd style={{ whiteSpace: "pre-wrap" }}>{s.notes || "—"}</dd>
+              {sea && <><dt>{L("Số container", "Containers")}</dt><dd style={{ wordBreak: "break-word" }}>{s.containerNos || "—"}</dd></>}
+              <dt>{L("Ghi chú", "Notes")}</dt><dd style={{ whiteSpace: "pre-wrap" }}>{s.notes || "—"}</dd>
             </dl>
           </div>
 
           <div className="card">
-            <h2>Tuyến vận chuyển</h2>
+            <h2>{L("Tuyến vận chuyển", "Route")}</h2>
             {geo.items.length > 0 ? (
               <RouteMap items={geo.items} height={260} filters={false} />
             ) : (
               <p className="small muted" style={{ margin: 0 }}>
-                Chưa vẽ được bản đồ: chưa xác định được tọa độ của {geo.missing.map((m) => m.text).join(", ") || "nơi đi / nơi đến"}.
-                Hãy ghi mã cảng hoặc sân bay trong ngoặc, ví dụ “Cát Lái (VNCLI)”, “Nội Bài (HAN)”, hoặc nhập tọa độ ở thẻ <Link href="/dashboard#bando">Bản đồ tuyến</Link> trên Dashboard.
+                {L("Chưa vẽ được bản đồ: chưa xác định được tọa độ của ", "Cannot draw the map: no coordinates for ")}
+                {geo.missing.map((m) => m.text).join(", ") || L("nơi đi / nơi đến", "origin / destination")}.{" "}
+                {L("Hãy ghi mã cảng hoặc sân bay trong ngoặc, ví dụ “Cát Lái (VNCLI)”, “Nội Bài (HAN)”, hoặc nhập tọa độ ở thẻ ", "Put the port or airport code in brackets, e.g. “Cat Lai (VNCLI)”, “Noi Bai (HAN)”, or enter coordinates in the ")}
+                <Link href="/dashboard#bando">{L("Bản đồ tuyến", "Route map")}</Link>{L(" trên Dashboard.", " card on the Dashboard.")}
               </p>
             )}
           </div>
         </div>
       </div>
 
+      <div className="grid g2" style={{ marginTop: 16, alignItems: "start" }}>
+        <div className="card" id="hanhtrinh">
+          <h2>{L("Hành trình", "Tracking events")}</h2>
+          <p className="small muted" style={{ marginTop: 0 }}>
+            {L("Ghi các mốc vận chuyển (tàu chạy, chuyển tải, hàng đến, giao hàng…). Các mốc này hiện trên link theo dõi gửi khách.", "Record milestones (departed, transshipment, arrived, delivered…). They appear on the customer tracking link.")}
+          </p>
+          {s.events.length === 0 ? <p className="muted small">{L("Chưa có sự kiện nào.", "No events yet.")}</p> : (
+            <ul className="timeline">
+              {s.events.map((e) => (
+                <li key={e.id}>
+                  <div><b>{fmtDate(e.at)}</b>{e.location && <span className="muted"> · {e.location}</span>}</div>
+                  <div className="inline" style={{ justifyContent: "space-between", flexWrap: "nowrap" }}>
+                    <span>{e.description}</span>
+                    {canEdit && <form action={deleteEvent.bind(null, s.id, e.id)}><ConfirmButton className="x" message={L("Xóa sự kiện này?", "Delete this event?")}>×</ConfirmButton></form>}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          {canEdit && (
+            <form action={addEvent.bind(null, s.id)} className="payform" style={{ marginTop: 12 }}>
+              <input type="date" name="at" required defaultValue={new Date().toISOString().slice(0, 10)} aria-label={L("Ngày", "Date")} />
+              <input name="location" placeholder={L("Địa điểm (VD: Singapore)", "Location (e.g. Singapore)")} aria-label={L("Địa điểm", "Location")} />
+              <input name="description" required placeholder={L("Sự kiện (VD: Chuyển tải sang tàu ABC)", "Event (e.g. Transshipped to vessel ABC)")} aria-label={L("Sự kiện", "Event")} />
+              <button className="btn ghost" type="submit">{L("Thêm", "Add")}</button>
+            </form>
+          )}
+          <div className="small" style={{ marginTop: 12 }}>
+            <b>{L("Tra cứu trên trang bên ngoài", "Look up on an external site")}:</b>{" "}
+            {ext.no ? <><code>{ext.no}</code> <CopyButton text={ext.no} /></> : <span className="muted">{L("chưa có số container / B/L / AWB", "no container / B/L / AWB number yet")}</span>}
+            <div style={{ marginTop: 4 }}>
+              {ext.links.map((x) => <a key={x.url} href={x.url} target="_blank" rel="noopener noreferrer" style={{ marginRight: 12 }}>{x.label} ↗</a>)}
+            </div>
+            <p className="muted" style={{ margin: "4px 0 0" }}>{L("Web không tự lấy dữ liệu từ hãng tàu (cần tài khoản API trả phí); sao chép số, mở trang tra cứu và ghi kết quả vào Hành trình.", "The app does not pull carrier data automatically (that needs a paid API account); copy the number, open the tracking site and record the result above.")}</p>
+          </div>
+        </div>
+
+        <div className="grid" style={{ alignContent: "start" }}>
+          <div className="card" id="theodoi">
+            <h2>{L("Link theo dõi cho khách hàng", "Customer tracking link")}</h2>
+            {trackUrl ? (
+              <>
+                <p className="small muted" style={{ marginTop: 0 }}>
+                  {L("Ai có link này đều xem được: tuyến, ETD/ETA, số B/L/container, tiến độ và hành trình. Không hiện giá trị, chi phí, công nợ, ghi chú hay file. Khách cũng có thể tự tra bằng số B/L/AWB/container tại trang ", "Anyone with this link can see the route, ETD/ETA, B/L/container numbers, progress and tracking events. Values, costs, payments, notes and files are never shown. Customers can also search by B/L/AWB/container number at ")}
+                  <a href="/track" target="_blank" rel="noopener">/track</a>.
+                </p>
+                <div className="inline" style={{ alignItems: "flex-start", flexWrap: "wrap" }}>
+                  <img src={qr} alt={L("Mã QR link theo dõi", "Tracking link QR code")} width={120} height={120} style={{ border: "1px solid var(--line)", borderRadius: 8 }} />
+                  <div style={{ flex: 1, minWidth: 200 }}>
+                    <input readOnly value={trackUrl} aria-label={L("Link theo dõi", "Tracking link")} style={{ width: "100%" }} />
+                    <div className="inline" style={{ marginTop: 8 }}>
+                      <CopyButton text={trackUrl} label={L("Sao chép link", "Copy link")} />
+                      <a className="btn ghost sm" href={trackUrl} target="_blank" rel="noopener">{L("Mở thử", "Open")}</a>
+                      {isOwner && (
+                        <>
+                          <form action={enableTracking.bind(null, s.id)}><ConfirmButton className="btn ghost sm" message={L("Tạo link mới? Link cũ sẽ không dùng được nữa.", "Create a new link? The old one will stop working.")}>{L("Đổi link", "New link")}</ConfirmButton></form>
+                          <form action={disableTracking.bind(null, s.id)}><button className="btn danger sm" type="submit">{L("Tắt link", "Disable")}</button></form>
+                        </>
+                      )}
+                    </div>
+                    <p className="small muted" style={{ marginBottom: 0 }}>{L("In mã QR lên Arrival Notice / báo giá để khách quét.", "Print the QR code on arrival notices or quotations for customers to scan.")}</p>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="small muted" style={{ marginTop: 0 }}>{L("Tạo link chỉ-xem để gửi khách theo dõi tiến độ lô hàng mà không cần đăng nhập. Khi đã bật, khách cũng tự tra cứu được bằng số B/L/AWB/container.", "Create a view-only link so customers can follow the shipment without signing in. Once enabled, customers can also search by B/L/AWB/container number.")}</p>
+                {isOwner ? (
+                  <form action={enableTracking.bind(null, s.id)}><button className="btn" type="submit">{L("Bật link theo dõi", "Enable tracking link")}</button></form>
+                ) : <p className="small muted">{L("Chỉ chủ lô bật được link.", "Only the owner can enable the link.")}</p>}
+              </>
+            )}
+          </div>
+
+          <div className="card" id="chiase">
+            <h2>{L("Chia sẻ với đồng nghiệp", "Share with colleagues")}</h2>
+            {shareMsg && <p><span className={`badge ${shareMsg.cls}`}>{shareMsg.text}</span></p>}
+            <p className="small muted" style={{ marginTop: 0 }}>
+              {L("Người được chia sẻ đăng nhập bằng Google với đúng email đó. Quyền “Sửa”: cập nhật tiến độ, chứng từ, công nợ, file, hành trình. Chỉ chủ lô xóa lô, chia sẻ và bật link khách.", "Invitees sign in with Google using that email. “Edit” can update progress, documents, payments, files and events. Only the owner can delete, share and enable the customer link.")}
+            </p>
+            <table className="t"><tbody>
+              <tr><td className="small">{owner}</td><td><span className="badge ok">{L("Chủ lô", "Owner")}</span></td><td></td></tr>
+              {s.shares.map((x) => (
+                <tr key={x.id}>
+                  <td className="small">{x.email}</td>
+                  <td><span className="badge">{x.role === "EDIT" ? L("Sửa", "Edit") : L("Xem", "View")}</span></td>
+                  <td>{(isOwner || x.email === email) && (
+                    <form action={removeShare.bind(null, s.id, x.id)}>
+                      <ConfirmButton className="x" message={x.email === email ? L("Rời khỏi lô này?", "Leave this shipment?") : L(`Ngừng chia sẻ với ${x.email}?`, `Stop sharing with ${x.email}?`)}>×</ConfirmButton>
+                    </form>
+                  )}</td>
+                </tr>
+              ))}
+            </tbody></table>
+            {isOwner && (
+              <form action={addShare.bind(null, s.id)} className="payform" style={{ marginTop: 12 }}>
+                <input type="email" name="email" required placeholder={L("Email đồng nghiệp", "Colleague's email")} aria-label="Email" />
+                <select name="role" aria-label={L("Quyền", "Role")} defaultValue="VIEW">
+                  <option value="VIEW">{L("Chỉ xem", "View only")}</option>
+                  <option value="EDIT">{L("Được sửa", "Can edit")}</option>
+                </select>
+                <button className="btn ghost" type="submit">{L("Chia sẻ", "Share")}</button>
+              </form>
+            )}
+          </div>
+        </div>
+      </div>
+
       <div className="card" style={{ marginTop: 16 }}>
-        <h2>{s.direction === "IMPORT" ? "Thuế và chi phí nhập khẩu (ước tính)" : "Chi phí lô hàng xuất khẩu"}</h2>
+        <h2>{s.direction === "IMPORT" ? L("Thuế và chi phí nhập khẩu (ước tính)", "Import duties and costs (estimate)") : L("Chi phí lô hàng xuất khẩu", "Export shipment costs")}</h2>
         {s.direction === "IMPORT" ? (
-          <CostTable input={s} exchangeRate={s.exchangeRate} />
+          <CostTable input={s} exchangeRate={s.exchangeRate} lang={lang} />
         ) : (
           <table className="t">
             <tbody>
-              <tr><td>Giá trị hóa đơn ({s.incoterm})</td><td className="num">{usd(s.invoiceValue)}</td></tr>
-              <tr><td>Cước vận tải quốc tế</td><td className="num">{usd(s.freight)}</td></tr>
-              <tr><td>Phí bảo hiểm</td><td className="num">{usd(s.insurance)}</td></tr>
-              <tr><td>Chi phí khác</td><td className="num">{usd(s.otherCosts)}</td></tr>
-              <tr className="total"><td>Tổng chi phí logistics</td><td className="num">{usd(logisticsCost(s))}</td></tr>
-              <tr><td>Chi phí logistics / giá trị hàng</td><td className="num">{s.invoiceValue ? ((logisticsCost(s) / s.invoiceValue) * 100).toFixed(1) + "%" : "—"}</td></tr>
+              <tr><td>{L(`Giá trị hóa đơn (${s.incoterm})`, `Invoice value (${s.incoterm})`)}</td><td className="num">{usd(s.invoiceValue, lang)}</td></tr>
+              <tr><td>{L("Cước vận tải quốc tế", "International freight")}</td><td className="num">{usd(s.freight, lang)}</td></tr>
+              <tr><td>{L("Phí bảo hiểm", "Insurance")}</td><td className="num">{usd(s.insurance, lang)}</td></tr>
+              <tr><td>{L("Chi phí khác", "Other costs")}</td><td className="num">{usd(s.otherCosts, lang)}</td></tr>
+              <tr className="total"><td>{L("Tổng chi phí logistics", "Total logistics cost")}</td><td className="num">{usd(logisticsCost(s), lang)}</td></tr>
+              <tr><td>{L("Chi phí logistics / giá trị hàng", "Logistics cost / cargo value")}</td><td className="num">{s.invoiceValue ? num((logisticsCost(s) / s.invoiceValue) * 100, lang, 1) + "%" : "—"}</td></tr>
             </tbody>
           </table>
         )}
       </div>
 
       <div className="card" style={{ marginTop: 16 }} id="congno">
-        <h2>Công nợ & thanh toán</h2>
+        <h2>{L("Công nợ & thanh toán", "Payables & receivables")}</h2>
         <p className="small muted" style={{ marginTop: 0 }}>
-          Theo dõi các khoản <b>phải trả</b> (cước, local charges, thuế, phí forwarder…) và <b>phải thu</b> (tiền hàng theo T/T, L/C…) của lô này.
-          Khoản quá hạn hoặc còn ≤ {opt.docWarnDays} ngày sẽ hiện trên Dashboard và trong email nhắc.
+          {L("Theo dõi các khoản phải trả (cước, local charges, thuế, phí forwarder…) và phải thu (tiền hàng theo T/T, L/C…) của lô này. Khoản quá hạn hoặc còn ≤ ", "Track payables (freight, local charges, duties, forwarder fees…) and receivables (sales proceeds by T/T, L/C…) for this shipment. Items overdue or due within ")}
+          {opt.docWarnDays} {L("ngày sẽ hiện trên Dashboard và trong email nhắc.", "day(s) appear on the Dashboard and in reminder emails.")}
         </p>
         {s.payments.length > 0 && (
           <div style={{ overflowX: "auto" }}>
             <table className="t">
-              <thead><tr><th>Loại</th><th>Đối tượng</th><th>Nội dung</th><th>Phương thức</th><th className="num">Số tiền</th><th>Hạn</th><th>Trạng thái</th><th></th></tr></thead>
+              <thead><tr><th>{L("Loại", "Type")}</th><th>{L("Đối tượng", "Party")}</th><th>{L("Nội dung", "Description")}</th><th>{L("Phương thức", "Method")}</th><th className="num">{L("Số tiền", "Amount")}</th><th>{L("Hạn", "Due")}</th><th>{L("Trạng thái", "Status")}</th><th></th></tr></thead>
               <tbody>
-                {s.payments.map((p) => {
-                  const st = paymentStatus(p, opt.docWarnDays);
+                {s.payments.map((x) => {
+                  const st = paymentStatus(x, opt.docWarnDays, new Date(), lang);
                   return (
-                    <tr key={p.id}>
-                      <td><span className={`badge ${p.kind === "PAYABLE" ? "exp" : "imp"}`}>{KIND_LABEL[p.kind]}</span></td>
-                      <td className="small">{p.party || "—"}</td>
-                      <td className="small">{p.description || "—"}</td>
-                      <td className="small">{p.method || "—"}</td>
-                      <td className="num">{money(p.amount, p.currency)}</td>
-                      <td className="small">{fmtDate(p.dueDate)}</td>
-                      <td><span className={`badge ${st.level === "paid" ? "ok" : st.level}`}>{p.paidAt ? `Đã TT ${fmtDate(p.paidAt)}` : st.text}</span></td>
+                    <tr key={x.id}>
+                      <td><span className={`badge ${x.kind === "PAYABLE" ? "exp" : "imp"}`}>{kindLabel(x.kind, lang)}</span></td>
+                      <td className="small">{x.party || "—"}</td>
+                      <td className="small">{x.description || "—"}</td>
+                      <td className="small">{methodLabel(x.method, lang) || "—"}</td>
+                      <td className="num">{money(x.amount, x.currency, lang)}</td>
+                      <td className="small">{fmtDate(x.dueDate)}</td>
+                      <td><span className={`badge ${st.level === "paid" ? "ok" : st.level}`}>{x.paidAt ? L(`Đã TT ${fmtDate(x.paidAt)}`, `Paid ${fmtDate(x.paidAt)}`) : st.text}</span></td>
                       <td>
-                        <div className="inline" style={{ gap: 4, flexWrap: "nowrap" }}>
-                          <form action={togglePaid.bind(null, s.id, p.id)}><button className="btn ghost sm" type="submit">{p.paidAt ? "Bỏ đánh dấu" : "Đã thanh toán"}</button></form>
-                          <form action={deletePayment.bind(null, s.id, p.id)}><ConfirmButton className="x" message="Xóa khoản này?">×</ConfirmButton></form>
-                        </div>
+                        {canEdit && (
+                          <div className="inline" style={{ gap: 4, flexWrap: "nowrap" }}>
+                            <form action={togglePaid.bind(null, s.id, x.id)}><button className="btn ghost sm" type="submit">{x.paidAt ? L("Bỏ đánh dấu", "Unmark") : L("Đã thanh toán", "Mark paid")}</button></form>
+                            <form action={deletePayment.bind(null, s.id, x.id)}><ConfirmButton className="x" message={L("Xóa khoản này?", "Delete this item?")}>×</ConfirmButton></form>
+                          </div>
+                        )}
                       </td>
                     </tr>
                   );
                 })}
-                <tr className="total"><td colSpan={4}>Còn phải trả</td><td className="num" colSpan={4}>{sumText(owe.PAYABLE)}</td></tr>
-                <tr className="total"><td colSpan={4}>Còn phải thu</td><td className="num" colSpan={4}>{sumText(owe.RECEIVABLE)}</td></tr>
+                <tr className="total"><td colSpan={4}>{L("Còn phải trả", "Outstanding payables")}</td><td className="num" colSpan={4}>{sumText(owe.PAYABLE, lang)}</td></tr>
+                <tr className="total"><td colSpan={4}>{L("Còn phải thu", "Outstanding receivables")}</td><td className="num" colSpan={4}>{sumText(owe.RECEIVABLE, lang)}</td></tr>
               </tbody>
             </table>
           </div>
         )}
-        <form action={addPayment.bind(null, s.id)} className="payform" style={{ marginTop: 12 }}>
-          <select name="kind" aria-label="Loại" defaultValue={s.direction === "IMPORT" ? "PAYABLE" : "RECEIVABLE"}>
-            <option value="PAYABLE">Phải trả</option><option value="RECEIVABLE">Phải thu</option>
-          </select>
-          <input name="party" placeholder="Đối tượng (VD: hãng tàu, khách hàng)" aria-label="Đối tượng" />
-          <input name="description" placeholder="Nội dung (VD: cước O/F, đặt cọc 30%)" aria-label="Nội dung" />
-          <select name="method" aria-label="Phương thức" defaultValue="T/T">{METHODS.map((m) => <option key={m}>{m}</option>)}</select>
-          <input name="amount" inputMode="decimal" placeholder="Số tiền" aria-label="Số tiền" required />
-          <select name="currency" aria-label="Loại tiền" defaultValue="USD">{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</select>
-          <label className="small">Hạn <input type="date" name="dueDate" aria-label="Hạn thanh toán" /></label>
-          <button className="btn ghost" type="submit">Thêm khoản</button>
-        </form>
+        {canEdit && (
+          <form action={addPayment.bind(null, s.id)} className="payform" style={{ marginTop: 12 }}>
+            <select name="kind" aria-label={L("Loại", "Type")} defaultValue={s.direction === "IMPORT" ? "PAYABLE" : "RECEIVABLE"}>
+              <option value="PAYABLE">{kindLabel("PAYABLE", lang)}</option><option value="RECEIVABLE">{kindLabel("RECEIVABLE", lang)}</option>
+            </select>
+            <input name="party" placeholder={L("Đối tượng (VD: hãng tàu, khách hàng)", "Party (e.g. carrier, customer)")} aria-label={L("Đối tượng", "Party")} />
+            <input name="description" placeholder={L("Nội dung (VD: cước O/F, đặt cọc 30%)", "Description (e.g. ocean freight, 30% deposit)")} aria-label={L("Nội dung", "Description")} />
+            <select name="method" aria-label={L("Phương thức", "Method")} defaultValue="T/T">{METHODS.map((m) => <option key={m} value={m}>{methodLabel(m, lang)}</option>)}</select>
+            <input name="amount" inputMode="decimal" placeholder={L("Số tiền", "Amount")} aria-label={L("Số tiền", "Amount")} required />
+            <select name="currency" aria-label={L("Loại tiền", "Currency")} defaultValue="USD">{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</select>
+            <label className="small">{L("Hạn", "Due")} <input type="date" name="dueDate" aria-label={L("Hạn thanh toán", "Due date")} /></label>
+            <button className="btn ghost" type="submit">{L("Thêm khoản", "Add item")}</button>
+          </form>
+        )}
       </div>
 
       <div className="card" style={{ marginTop: 16 }} id="tep">
-        <h2>File đính kèm</h2>
+        <h2>{L("File đính kèm", "Attachments")}</h2>
         <p className="small muted" style={{ marginTop: 0 }}>
-          Lưu bản scan B/L, invoice, packing list, C/O, tờ khai… (PDF, ảnh, Excel, Word; mỗi file ≤ {fmtSize(MAX_FILE)}).
-          Đã dùng {fmtSize(usedBytes)} / {fmtSize(USER_QUOTA)}. Chỉ tài khoản của bạn xem được các file này.
+          {L(`Lưu bản scan B/L, invoice, packing list, C/O, tờ khai… (PDF, ảnh, Excel, Word; mỗi file ≤ ${fmtSize(MAX_FILE)}). Đã dùng ${fmtSize(usedBytes)} / ${fmtSize(USER_QUOTA)} (dung lượng của chủ lô). Chỉ chủ lô và người được chia sẻ xem được các file này.`,
+            `Store scans of the B/L, invoice, packing list, C/O, customs declaration… (PDF, images, Excel, Word; ≤ ${fmtSize(MAX_FILE)} each). Used ${fmtSize(usedBytes)} / ${fmtSize(USER_QUOTA)} (owner's storage). Only the owner and people the shipment is shared with can open these files.`)}
         </p>
         {fm && <p><span className={`badge ${fm.cls}`}>{fm.text}</span></p>}
         {s.attachments.length > 0 && (
@@ -278,15 +447,39 @@ export default async function ShipmentPage({ params, searchParams }: { params: P
               <li key={a.id}>
                 <a href={`/api/files/${a.id}${canInline(a.name) ? "?view=1" : ""}`} target="_blank" rel="noopener">📎 {a.name}</a>
                 <span className="small muted">{fmtSize(a.size)} · {fmtDate(a.createdAt)}</span>
-                <a className="btn ghost sm" href={`/api/files/${a.id}`}>Tải về</a>
-                <form action={deleteAttachment.bind(null, s.id, a.id)}><ConfirmButton className="x" message={`Xóa file "${a.name}"?`}>×</ConfirmButton></form>
+                <a className="btn ghost sm" href={`/api/files/${a.id}`}>{L("Tải về", "Download")}</a>
+                {canEdit && <form action={deleteAttachment.bind(null, s.id, a.id)}><ConfirmButton className="x" message={L(`Xóa file "${a.name}"?`, `Delete file "${a.name}"?`)}>×</ConfirmButton></form>}
               </li>
             ))}
           </ul>
         )}
-        <form action={uploadAttachments.bind(null, s.id)} style={{ marginTop: 12 }}>
-          <FileUpload accept={ACCEPT} maxBytes={MAX_FILE} maxLabel={fmtSize(MAX_FILE)} />
-        </form>
+        {canEdit && (
+          <form action={uploadAttachments.bind(null, s.id)} style={{ marginTop: 12 }}>
+            <FileUpload accept={ACCEPT} maxBytes={MAX_FILE} maxLabel={fmtSize(MAX_FILE)} />
+          </form>
+        )}
+      </div>
+
+      <div className="card" style={{ marginTop: 16 }} id="nhatky">
+        <h2>{L("Nhật ký thay đổi", "Change history")}</h2>
+        {s.audits.length === 0 ? <p className="muted small">{L("Chưa có thay đổi nào được ghi lại.", "No changes recorded yet.")}</p> : (
+          <div style={{ overflowX: "auto" }}>
+            <table className="t">
+              <thead><tr><th>{L("Thời gian", "Time")}</th><th>{L("Người thực hiện", "By")}</th><th>{L("Thao tác", "Action")}</th></tr></thead>
+              <tbody>
+                {s.audits.map((a) => (
+                  <tr key={a.id}>
+                    <td className="small" style={{ whiteSpace: "nowrap" }}>{a.createdAt.toLocaleString("en-GB", { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
+                    <td className="small">{a.actor}</td>
+                    <td className="small">{auditLabel(a.action, lang)}{a.detail && <span className="muted">: {a.action.startsWith("step_") && /^\d+$/.test(a.detail) ? `${a.detail}. ${steps[Number(a.detail) - 1] ?? ""}` : a.detail}</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {s._count.audits > s.audits.length && <p className="small"><Link href={`/shipments/${s.id}?log=all#nhatky`}>{L(`Xem tất cả ${s._count.audits} dòng`, `Show all ${s._count.audits} entries`)}</Link></p>}
+        <p className="small muted" style={{ marginBottom: 0 }}>{L("Giờ Việt Nam (UTC+7). Nhật ký bắt đầu ghi từ khi có tính năng này.", "Vietnam time (UTC+7). History is recorded from when this feature was added.")}</p>
       </div>
     </>
   );

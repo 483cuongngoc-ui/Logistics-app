@@ -49,12 +49,13 @@ export type CheckResult = { ok: true; usedRecovery: boolean } | { ok: false; err
  * Kiểm tra mã 6 số (hoặc mã khôi phục nếu cho phép). Chống dùng lại mã,
  * khóa 5 phút sau 5 lần sai liên tiếp.
  */
-export async function checkCode(email: string, input: string, allowRecovery: boolean): Promise<CheckResult> {
+export async function checkCode(email: string, input: string, allowRecovery: boolean, lang: "vi" | "en" = "vi"): Promise<CheckResult> {
+  const en = lang === "en";
   const tf = await prisma.twoFactor.findUnique({ where: { email } });
-  if (!tf) return { ok: false, error: "Chưa thiết lập đăng nhập 2 lớp." };
+  if (!tf) return { ok: false, error: en ? "Two-step sign-in is not set up." : "Chưa thiết lập đăng nhập 2 lớp." };
   if (tf.lockedUntil && tf.lockedUntil > new Date()) {
     const t = tf.lockedUntil.toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit" });
-    return { ok: false, error: `Nhập sai quá nhiều lần. Vui lòng thử lại sau ${t}.` };
+    return { ok: false, error: en ? `Too many wrong codes. Try again after ${t} (Vietnam time).` : `Nhập sai quá nhiều lần. Vui lòng thử lại sau ${t}.` };
   }
   const code = input.trim();
   const step = verifyCode(decryptSecret(tf.secret), code);
@@ -78,11 +79,11 @@ export async function checkCode(email: string, input: string, allowRecovery: boo
     where: { email },
     data: lock ? { failedCount: 0, lockedUntil: new Date(Date.now() + LOCK_MIN * 60000) } : { failedCount: fails },
   });
-  if (step != null) return { ok: false, error: "Mã này vừa được dùng. Hãy đợi mã mới (đổi sau mỗi 30 giây)." };
+  if (step != null) return { ok: false, error: en ? "This code was just used. Wait for a new one (changes every 30 seconds)." : "Mã này vừa được dùng. Hãy đợi mã mới (đổi sau mỗi 30 giây)." };
   return {
     ok: false,
     error: lock
-      ? `Nhập sai ${MAX_FAILS} lần. Tạm khóa ${LOCK_MIN} phút.`
-      : `Mã không đúng (còn ${MAX_FAILS - fails} lần thử). Kiểm tra giờ trên điện thoại có chạy đúng không.`,
+      ? en ? `${MAX_FAILS} wrong codes. Locked for ${LOCK_MIN} minutes.` : `Nhập sai ${MAX_FAILS} lần. Tạm khóa ${LOCK_MIN} phút.`
+      : en ? `Wrong code (${MAX_FAILS - fails} attempt(s) left). Check that your phone's clock is correct.` : `Mã không đúng (còn ${MAX_FAILS - fails} lần thử). Kiểm tra giờ trên điện thoại có chạy đúng không.`,
   };
 }

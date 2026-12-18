@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { apiEmail } from "@/lib/session";
 import { canInline } from "@/lib/files";
+import { roleOf } from "@/lib/access";
 
 export const dynamic = "force-dynamic";
 
@@ -8,8 +9,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const email = await apiEmail();
   if (!email) return new Response("Unauthorized", { status: 401 });
   const { id } = await params;
-  const a = await prisma.attachment.findFirst({ where: { id, userEmail: email } });
-  if (!a) return new Response("Not found", { status: 404 });
+  const a = await prisma.attachment.findUnique({ where: { id } });
+  // Chủ lô và người được chia sẻ lô (xem hoặc sửa) mới tải được file
+  if (!a || !(await roleOf(a.shipmentId, email))) return new Response("Not found", { status: 404 });
   const view = new URL(req.url).searchParams.get("view") === "1" && canInline(a.name);
   const ascii = a.name.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
   const isPdf = a.mime === "application/pdf";

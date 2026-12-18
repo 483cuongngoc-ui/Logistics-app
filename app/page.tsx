@@ -1,23 +1,28 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth, signIn, devLoginEnabled } from "@/auth";
+import { getL } from "@/lib/i18n-server";
+import LangSwitch from "@/components/LangSwitch";
 
 export default async function Home() {
   const session = await auth();
   if (session?.user) redirect("/dashboard");
+  const { L } = await getL(true);
 
   return (
     <div className="hero">
       <div className="card">
+        <div style={{ display: "flex", justifyContent: "flex-end" }}><LangSwitch /></div>
         <div style={{ fontSize: 40 }}>⚓✈️</div>
         <h1>Logistics Hub</h1>
-        <p className="muted">Sổ tay quản lý lô hàng xuất nhập khẩu đường biển và hàng không</p>
+        <p className="muted">{L("Sổ tay quản lý lô hàng xuất nhập khẩu đường biển và hàng không", "A workbook for sea and air import/export shipments")}</p>
         <ul className="features">
-          <li>Theo dõi tiến độ lô hàng theo từng bước quy trình</li>
-          <li>Checklist chứng từ: Invoice, Packing List, B/L, AWB, C/O…</li>
-          <li>Tính thuế nhập khẩu, thuế GTGT, cước hàng không và hàng lẻ LCL</li>
-          <li>Dashboard KPI, cảnh báo DEM/DET và email nhắc mỗi sáng</li>
-          <li>Nhập và xuất danh sách lô hàng bằng Excel</li>
+          <li>{L("Theo dõi tiến độ lô hàng theo từng bước quy trình", "Track each shipment step by step")}</li>
+          <li>{L("Checklist chứng từ: Invoice, Packing List, B/L, AWB, C/O…", "Document checklist: Invoice, Packing List, B/L, AWB, C/O…")}</li>
+          <li>{L("Tính thuế nhập khẩu, thuế GTGT, cước hàng không và hàng lẻ LCL", "Import duty, VAT, air freight and LCL calculators")}</li>
+          <li>{L("Dashboard KPI, cảnh báo DEM/DET và email nhắc mỗi sáng", "KPI dashboard, DEM/DET alerts and morning reminder emails")}</li>
+          <li>{L("Link theo dõi cho khách hàng, chia sẻ lô với đồng nghiệp, mã HS, tỷ giá", "Customer tracking links, sharing with colleagues, HS codes, exchange rates")}</li>
+          <li>{L("Nhập và xuất danh sách lô hàng bằng Excel", "Import and export shipment lists with Excel")}</li>
         </ul>
         <form
           action={async () => {
@@ -32,7 +37,7 @@ export default async function Home() {
               <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/>
               <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/>
             </svg>
-            Đăng nhập bằng Google
+            {L("Đăng nhập bằng Google", "Sign in with Google")}
           </button>
         </form>
         {devLoginEnabled && (
@@ -48,7 +53,8 @@ export default async function Home() {
           </form>
         )}
         <p className="small muted" style={{ marginTop: 20 }}>
-          <Link href="/privacy">Chính sách quyền riêng tư</Link> · <Link href="/terms">Điều khoản sử dụng</Link>
+          <Link href="/track">{L("Tra cứu lô hàng (cho khách hàng)", "Track a shipment (for customers)")}</Link>
+          {" · "}<Link href="/privacy">{L("Chính sách quyền riêng tư", "Privacy policy")}</Link> · <Link href="/terms">{L("Điều khoản sử dụng", "Terms of use")}</Link>
         </p>
       </div>
     </div>

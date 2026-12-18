@@ -1,3 +1,4 @@
+import type { Lang } from "./i18n";
 import { daysBetween } from "./format";
 import { getSteps, progress } from "./process";
 
@@ -15,8 +16,10 @@ export function docExpiry(expiresAt: Date | null, warnDays: number, today = new 
   return { left, level };
 }
 
-export const docExpiryText = (left: number) =>
-  left < 0 ? `Đã hết hạn ${-left} ngày` : left === 0 ? "Hết hạn hôm nay" : `Còn ${left} ngày`;
+export const docExpiryText = (left: number, lang: Lang = "vi") =>
+  lang === "en"
+    ? left < 0 ? `Expired ${-left} day(s) ago` : left === 0 ? "Expires today" : `${left} day(s) left`
+    : left < 0 ? `Đã hết hạn ${-left} ngày` : left === 0 ? "Hết hạn hôm nay" : `Còn ${left} ngày`;
 
 interface ShipLike {
   id: string; code: string; direction: string; mode: string; completedSteps: number[];

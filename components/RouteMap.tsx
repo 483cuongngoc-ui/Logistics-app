@@ -2,6 +2,7 @@
 import "leaflet/dist/leaflet.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Map as LMap, LayerGroup } from "leaflet";
+import { useLang } from "./I18n";
 
 export type MapPoint = { code: string; name: string; lat: number; lon: number };
 export type MapItem = { id: string; code: string; mode: "SEA" | "AIR"; direction: string; done: boolean; from: MapPoint; to: MapPoint };
@@ -29,6 +30,7 @@ function arc(a: [number, number], b: [number, number], bend = 0.18): [number, nu
 }
 
 export default function RouteMap({ items, height = 420, filters = true }: { items: MapItem[]; height?: number; filters?: boolean }) {
+  const { L: T } = useLang();
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<LMap | null>(null);
   const layer = useRef<LayerGroup | null>(null);
@@ -93,7 +95,7 @@ export default function RouteMap({ items, height = 420, filters = true }: { item
         const a: [number, number] = [r.a.lat, lonN(r.a.lon)], b: [number, number] = [r.b.lat, lonN(r.b.lon)];
         const air = r.mode === "AIR";
         L.polyline(arc(a, b, air ? -0.18 : 0.18), { color: air ? AIR : SEA, weight: Math.min(2 + r.list.length, 7), opacity: 0.75, dashArray: air ? "6 6" : undefined })
-          .bindPopup(`<b>${esc(r.a.name)} → ${esc(r.b.name)}</b><br>${air ? "✈️ Hàng không" : "🚢 Đường biển"} · ${r.list.length} lô<br>${links(r.list)}`)
+          .bindPopup(`<b>${esc(r.a.name)} → ${esc(r.b.name)}</b><br>${air ? T("✈️ Hàng không", "✈️ Air") : T("🚢 Đường biển", "🚢 Sea")} · ${r.list.length} ${T("lô", "shipment(s)")}<br>${links(r.list)}`)
           .addTo(g);
       }
       for (const { p, list } of points.values()) {
@@ -101,7 +103,7 @@ export default function RouteMap({ items, height = 420, filters = true }: { item
         bounds.push(ll);
         L.circleMarker(ll, { radius: 5 + Math.min(list.length, 6), color: "#123a5e", weight: 2, fillColor: "#fff", fillOpacity: 1 })
           .bindTooltip(`${esc(p.name)} (${esc(p.code)})`)
-          .bindPopup(`<b>${esc(p.name)}</b> (${esc(p.code)})<br>${list.length} lô: ${links(list)}`)
+          .bindPopup(`<b>${esc(p.name)}</b> (${esc(p.code)})<br>${list.length} ${T("lô", "shipment(s)")}: ${links(list)}`)
           .addTo(g);
       }
       if (bounds.length === 1) map.current!.setView(bounds[0], 5);
@@ -113,21 +115,21 @@ export default function RouteMap({ items, height = 420, filters = true }: { item
     <div>
       {filters && (
         <div className="inline map-filters">
-          <select value={mode} onChange={(e) => setMode(e.target.value)} aria-label="Phương thức">
-            <option value="">Mọi phương thức</option><option value="SEA">🚢 Đường biển</option><option value="AIR">✈️ Hàng không</option>
+          <select value={mode} onChange={(e) => setMode(e.target.value)} aria-label={T("Phương thức", "Mode")}>
+            <option value="">{T("Mọi phương thức", "All modes")}</option><option value="SEA">{T("🚢 Đường biển", "🚢 Sea")}</option><option value="AIR">{T("✈️ Hàng không", "✈️ Air")}</option>
           </select>
-          <select value={dir} onChange={(e) => setDir(e.target.value)} aria-label="Chiều hàng">
-            <option value="">Nhập và xuất</option><option value="IMPORT">Nhập khẩu</option><option value="EXPORT">Xuất khẩu</option>
+          <select value={dir} onChange={(e) => setDir(e.target.value)} aria-label={T("Chiều hàng", "Direction")}>
+            <option value="">{T("Nhập và xuất", "Import & export")}</option><option value="IMPORT">{T("Nhập khẩu", "Import")}</option><option value="EXPORT">{T("Xuất khẩu", "Export")}</option>
           </select>
-          <select value={state} onChange={(e) => setState(e.target.value)} aria-label="Trạng thái">
-            <option value="">Mọi trạng thái</option><option value="open">Đang xử lý</option><option value="done">Hoàn tất</option>
+          <select value={state} onChange={(e) => setState(e.target.value)} aria-label={T("Trạng thái", "Status")}>
+            <option value="">{T("Mọi trạng thái", "All statuses")}</option><option value="open">{T("Đang xử lý", "In progress")}</option><option value="done">{T("Hoàn tất", "Completed")}</option>
           </select>
           <span className="small muted">
-            {shown.length} lô · <span style={{ color: SEA }}>━ biển</span> · <span style={{ color: AIR }}>┅ hàng không</span>
+            {shown.length} {T("lô", "shipment(s)")} · <span style={{ color: SEA }}>━ {T("biển", "sea")}</span> · <span style={{ color: AIR }}>┅ {T("hàng không", "air")}</span>
           </span>
         </div>
       )}
-      <div ref={box} className="routemap" style={{ height }} role="region" aria-label="Bản đồ tuyến vận chuyển" />
+      <div ref={box} className="routemap" style={{ height }} role="region" aria-label={T("Bản đồ tuyến vận chuyển", "Route map")} />
     </div>
   );
 }

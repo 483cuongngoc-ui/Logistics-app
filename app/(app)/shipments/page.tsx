@@ -1,19 +1,21 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requireEmail } from "@/lib/session";
-import { getSteps, progress, DIRECTION_LABEL, MODE_LABEL } from "@/lib/process";
+import { getSteps, progress, dirLabel, modeLabel } from "@/lib/process";
 import { fmtDate, usd } from "@/lib/format";
 import { logisticsCost } from "@/lib/calc";
 import { getSettings } from "@/lib/settings";
-import { parseListParams, shipmentWhere, filterAndSort, STATUS_OPTIONS, SORT_OPTIONS, type ListParams, type SortKey } from "@/lib/filters";
+import { getL } from "@/lib/i18n-server";
+import type { Lang } from "@/lib/i18n";
+import { parseListParams, shipmentWhere, filterAndSort, STATUS_OPTIONS, SORT_OPTIONS, SORT_EN, type ListParams, type SortKey } from "@/lib/filters";
 
-function SortTh({ k, p, className }: { k: SortKey; p: ListParams; className?: string }) {
+function SortTh({ k, p, className, lang }: { k: SortKey; p: ListParams; className?: string; lang: Lang }) {
   const active = p.sort === k;
   const dir = active ? (p.dir === "asc" ? "desc" : "asc") : k === "code" ? "asc" : "desc";
   const qs = new URLSearchParams({ q: p.q, direction: p.direction, mode: p.mode, status: p.status, sort: k, dir });
   return (
     <th className={className} aria-sort={active ? (p.dir === "asc" ? "ascending" : "descending") : undefined}>
-      <Link href={`/shipments?${qs}`} className="sortlink">{SORT_OPTIONS[k]}{active ? (p.dir === "asc" ? " ▲" : " ▼") : ""}</Link>
+      <Link href={`/shipments?${qs}`} className="sortlink">{lang === "en" ? SORT_EN[k] : SORT_OPTIONS[k]}{active ? (p.dir === "asc" ? " ▲" : " ▼") : ""}</Link>
     </th>
   );
 }
@@ -29,67 +31,74 @@ export default async function ShipmentsPage({ searchParams }: { searchParams: Pr
   });
   const list = filterAndSort(all, p, await getSettings(email));
   const exportQs = new URLSearchParams({ q, direction, mode, status, sort: p.sort, dir: p.dir });
+  const { L, lang } = await getL();
+  const shared = await prisma.shipmentShare.findMany({
+    where: { email },
+    include: { shipment: { select: { id: true, code: true, cargo: true, direction: true, mode: true, origin: true, destination: true, eta: true, completedSteps: true, userEmail: true } } },
+    orderBy: { createdAt: "desc" },
+    take: 200,
+  });
 
   return (
     <>
       <div className="page-head">
         <div>
-          <h1>Lô hàng</h1>
-          <p className="muted">{list.length} lô hàng{list.length !== all.length && ` (lọc từ ${all.length})`}</p>
+          <h1>{L("Lô hàng", "Shipments")}</h1>
+          <p className="muted">{L(`${list.length} lô hàng`, `${list.length} shipment(s)`)}{list.length !== all.length && L(` (lọc từ ${all.length})`, ` (of ${all.length})`)}</p>
         </div>
         <div className="inline">
           {list.length > 0 && (
             // Thẻ <a> thường (không dùng Link) để trình duyệt tải file.
-            <a className="btn ghost" href={`/api/export?${exportQs}`}>⬇ Xuất Excel</a>
+            <a className="btn ghost" href={`/api/export?${exportQs}`}>{L("⬇ Xuất Excel", "⬇ Export Excel")}</a>
           )}
-          <Link className="btn ghost" href="/shipments/import">⬆ Nhập Excel</Link>
-          <Link className="btn" href="/shipments/new">+ Tạo lô hàng</Link>
+          <Link className="btn ghost" href="/shipments/import">{L("⬆ Nhập Excel", "⬆ Import Excel")}</Link>
+          <Link className="btn" href="/shipments/new">{L("+ Tạo lô hàng", "+ New shipment")}</Link>
         </div>
       </div>
       <form className="toolbar" style={{ marginBottom: 16 }}>
-        <input name="q" defaultValue={q} placeholder="Tìm mã, đối tác, hàng hóa, cảng…" />
+        <input name="q" defaultValue={q} placeholder={L("Tìm mã, B/L, container, đối tác, hàng, cảng…", "Search code, B/L, container, partner, cargo, port…")} />
         <select name="direction" defaultValue={direction}>
-          <option value="">Tất cả chiều hàng</option>
-          <option value="IMPORT">Nhập khẩu</option>
-          <option value="EXPORT">Xuất khẩu</option>
+          <option value="">{L("Tất cả chiều hàng", "Import & export")}</option>
+          <option value="IMPORT">{dirLabel("IMPORT", lang)}</option>
+          <option value="EXPORT">{dirLabel("EXPORT", lang)}</option>
         </select>
         <select name="mode" defaultValue={mode}>
-          <option value="">Mọi phương thức</option>
-          <option value="SEA">Đường biển</option>
-          <option value="AIR">Hàng không</option>
+          <option value="">{L("Mọi phương thức", "All modes")}</option>
+          <option value="SEA">{modeLabel("SEA", lang)}</option>
+          <option value="AIR">{modeLabel("AIR", lang)}</option>
         </select>
         <select name="status" defaultValue={status}>
-          {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{lang === "en" ? o.en : o.label}</option>)}
         </select>
         <input type="hidden" name="sort" value={p.sort} />
         <input type="hidden" name="dir" value={p.dir} />
-        <button className="btn ghost" type="submit">Lọc</button>
-        {(q || direction || mode || status) && <Link className="btn ghost" href="/shipments">Xóa lọc</Link>}
+        <button className="btn ghost" type="submit">{L("Lọc", "Filter")}</button>
+        {(q || direction || mode || status) && <Link className="btn ghost" href="/shipments">{L("Xóa lọc", "Clear")}</Link>}
       </form>
       <div className="card" style={{ padding: 0, overflowX: "auto" }}>
         {list.length === 0 ? (
           <div className="empty">
             {all.length === 0 && !q && !direction && !mode ? (
-              <><p>Chưa có lô hàng nào.</p><Link className="btn" href="/shipments/new">Tạo lô hàng đầu tiên</Link></>
+              <><p>{L("Chưa có lô hàng nào.", "No shipments yet.")}</p><Link className="btn" href="/shipments/new">{L("Tạo lô hàng đầu tiên", "Create your first shipment")}</Link></>
             ) : (
-              <><p>Không có lô hàng nào khớp bộ lọc.</p><Link className="btn ghost" href="/shipments">Xóa lọc</Link></>
+              <><p>{L("Không có lô hàng nào khớp bộ lọc.", "No shipments match the filter.")}</p><Link className="btn ghost" href="/shipments">{L("Xóa lọc", "Clear")}</Link></>
             )}
           </div>
         ) : (
           <table className="t">
             <thead>
-              <tr><SortTh k="code" p={p} /><th>Loại</th><th className="hide-sm">Tuyến</th><SortTh k="etd" p={p} /><SortTh k="eta" p={p} /><SortTh k="progress" p={p} /><SortTh k="cost" p={p} className="hide-sm num" /><th className="hide-sm">Chứng từ</th></tr>
+              <tr><SortTh k="code" p={p} lang={lang} /><th>{L("Loại", "Type")}</th><th className="hide-sm">{L("Tuyến", "Route")}</th><SortTh k="etd" p={p} lang={lang} /><SortTh k="eta" p={p} lang={lang} /><SortTh k="progress" p={p} lang={lang} /><SortTh k="cost" p={p} className="hide-sm num" lang={lang} /><th className="hide-sm">{L("Chứng từ", "Docs")}</th></tr>
             </thead>
             <tbody>
               {list.map((s) => {
-                const p = progress(s.completedSteps, getSteps(s.direction, s.mode).length);
+                const p = progress(s.completedSteps, getSteps(s.direction, s.mode).length, lang);
                 const got = s.documents.filter((d) => d.received).length;
                 return (
                   <tr key={s.id}>
                     <td><Link href={`/shipments/${s.id}`} style={{ whiteSpace: "nowrap" }}><b>{s.code}</b></Link><div className="small muted">{s.cargo}</div>{s.blNo && <div className="small muted">{s.mode === "SEA" ? "B/L" : "AWB"}: {s.blNo}</div>}</td>
                     <td>
-                      <span className={`badge ${s.direction === "IMPORT" ? "imp" : "exp"}`}>{DIRECTION_LABEL[s.direction]}</span>{" "}
-                      <span className="small">{s.mode === "SEA" ? "🚢" : "✈️"} {MODE_LABEL[s.mode]} · {s.incoterm}</span>
+                      <span className={`badge ${s.direction === "IMPORT" ? "imp" : "exp"}`}>{dirLabel(s.direction, lang)}</span>{" "}
+                      <span className="small">{s.mode === "SEA" ? "🚢" : "✈️"} {modeLabel(s.mode, lang)} · {s.incoterm}</span>
                     </td>
                     <td className="hide-sm small">{s.origin || "—"} → {s.destination || "—"}</td>
                     <td className="small">{fmtDate(s.etd)}</td>
@@ -98,7 +107,7 @@ export default async function ShipmentsPage({ searchParams }: { searchParams: Pr
                       <div className={`bar ${p.pct === 100 ? "done" : ""}`}><span style={{ width: p.pct + "%" }} /></div>
                       <div className="small muted">{p.label} · {p.done}/{p.total}</div>
                     </td>
-                    <td className="hide-sm small num">{usd(logisticsCost(s))}</td>
+                    <td className="hide-sm small num">{usd(logisticsCost(s), lang)}</td>
                     <td className="hide-sm">
                       <span className={`badge ${got === s.documents.length ? "ok" : "warn"}`}>{got}/{s.documents.length}</span>
                     </td>
@@ -109,6 +118,29 @@ export default async function ShipmentsPage({ searchParams }: { searchParams: Pr
           </table>
         )}
       </div>
+      {shared.length > 0 && (
+        <div className="card" style={{ marginTop: 16 }} id="chiase">
+          <h2 style={{ marginTop: 0 }}>{L("Được chia sẻ với tôi", "Shared with me")}</h2>
+          <table className="t">
+            <thead><tr><th>{L("Mã lô", "Code")}</th><th>{L("Loại", "Type")}</th><th className="hide-sm">{L("Tuyến", "Route")}</th><th>ETA</th><th>{L("Quyền", "Access")}</th><th className="hide-sm">{L("Chủ lô", "Owner")}</th></tr></thead>
+            <tbody>
+              {shared.map(({ shipment: s, role }) => {
+                const pr = progress(s.completedSteps, getSteps(s.direction, s.mode).length, lang);
+                return (
+                  <tr key={s.id}>
+                    <td><Link href={`/shipments/${s.id}`}><b>{s.code}</b></Link><div className="small muted">{s.cargo}</div></td>
+                    <td className="small">{dirLabel(s.direction, lang)} · {s.mode === "SEA" ? "🚢" : "✈️"} {modeLabel(s.mode, lang)}<div className="muted">{pr.label} · {pr.done}/{pr.total}</div></td>
+                    <td className="hide-sm small">{s.origin || "—"} → {s.destination || "—"}</td>
+                    <td className="small">{fmtDate(s.eta)}</td>
+                    <td><span className={`badge ${role === "EDIT" ? "ok" : ""}`}>{role === "EDIT" ? L("Sửa", "Edit") : L("Xem", "View")}</span></td>
+                    <td className="hide-sm small muted">{s.userEmail}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
     </>
   );
 }

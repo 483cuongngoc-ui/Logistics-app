@@ -1,16 +1,16 @@
 import { prisma } from "./db";
 import { calcImport, logisticsCost } from "./calc";
 import { daysBetween } from "./format";
-import { getSteps, progress, DIRECTION_LABEL, MODE_LABEL } from "./process";
+import { getSteps, progress, dirLabel, modeLabel } from "./process";
+import { mkL, num, type Lang } from "./i18n";
 import { groupCost, routeOf, type GroupRow } from "./reports";
 import { freeTimeOf } from "./demdet";
 import { getSettings } from "./settings";
 import { paymentStatus } from "./payments";
 
-const vi = (n: number, d: number) => n.toLocaleString("vi-VN", { minimumFractionDigits: d, maximumFractionDigits: d });
 
 /** "2026-12" → khoảng [đầu tháng, đầu tháng sau) theo UTC; null nếu sai định dạng. */
-export function monthRange(m: string | undefined) {
+export function monthRange(m: string | undefined, lang: Lang = "vi") {
   const t = new Date();
   const ok = m && /^\d{4}-(0[1-9]|1[0-2])$/.test(m);
   const y = ok ? +m!.slice(0, 4) : t.getUTCFullYear();
@@ -19,7 +19,7 @@ export function monthRange(m: string | undefined) {
   const to = new Date(Date.UTC(y, mo + 1, 1));
   const prevFrom = new Date(Date.UTC(y, mo - 1, 1));
   const key = `${y}-${String(mo + 1).padStart(2, "0")}`;
-  return { key, from, to, prevFrom, label: `Tháng ${mo + 1}/${y}` };
+  return { key, from, to, prevFrom, label: lang === "en" ? `${new Date(Date.UTC(y, mo, 1)).toLocaleString("en-US", { month: "long", timeZone: "UTC" })} ${y}` : `Tháng ${mo + 1}/${y}` };
 }
 
 const pct = (a: number, b: number) => (b ? ((a - b) / b) * 100 : null);
@@ -31,8 +31,10 @@ export interface MonthlyRow {
   progress: number; status: string; docs: string; overFree: number | null;
 }
 
-export async function monthlyReport(email: string, m?: string) {
-  const r = monthRange(m);
+export async function monthlyReport(email: string, m?: string, lang: Lang = "vi") {
+  const r = monthRange(m, lang);
+  const L = mkL(lang);
+  const vi = (n: number, d: number) => num(n, lang, d);
   const opt = await getSettings(email);
   const [list, prev, payments] = await Promise.all([
     prisma.shipment.findMany({
@@ -49,12 +51,12 @@ export async function monthlyReport(email: string, m?: string) {
   ]);
 
   const rows: MonthlyRow[] = list.map((s) => {
-    const pr = progress(s.completedSteps, getSteps(s.direction, s.mode).length);
+    const pr = progress(s.completedSteps, getSteps(s.direction, s.mode).length, lang);
     const tax = s.direction === "IMPORT" ? calcImport(s) : null;
     const cost = logisticsCost(s);
-    const ft = freeTimeOf(s, opt, r.to < new Date() ? new Date(r.to.getTime() - 86400000) : new Date());
+    const ft = freeTimeOf(s, opt, r.to < new Date() ? new Date(r.to.getTime() - 86400000) : new Date(), lang);
     return {
-      id: s.id, code: s.code, direction: DIRECTION_LABEL[s.direction], mode: MODE_LABEL[s.mode], incoterm: s.incoterm,
+      id: s.id, code: s.code, direction: dirLabel(s.direction, lang), mode: modeLabel(s.mode, lang), incoterm: s.incoterm,
       route: routeOf(s), partner: s.partner, cargo: s.cargo, etd: s.etd, eta: s.eta, actualArrival: s.actualArrival,
       lateDays: s.eta && s.actualArrival ? daysBetween(s.eta, s.actualArrival) : null,
       invoiceValue: s.invoiceValue, logCost: cost, ratio: s.invoiceValue ? (cost / s.invoiceValue) * 100 : 0,
@@ -100,22 +102,22 @@ export async function monthlyReport(email: string, m?: string) {
   const pays = payments.map((p) => ({
     code: p.shipment.code, kind: p.kind, party: p.party, description: p.description, method: p.method,
     amount: p.amount, currency: p.currency, dueDate: p.dueDate, paidAt: p.paidAt,
-    status: paymentStatus(p, opt.docWarnDays, r.to < new Date() ? new Date(r.to.getTime() - 86400000) : new Date()),
+    status: paymentStatus(p, opt.docWarnDays, r.to < new Date() ? new Date(r.to.getTime() - 86400000) : new Date(), lang),
   }));
 
   const groups: { title: string; rows: GroupRow[] }[] = [
-    { title: "Theo tuyến", rows: groupCost(list, routeOf) },
-    { title: "Theo đối tác", rows: groupCost(list, (s) => s.partner) },
-    { title: "Theo Incoterm", rows: groupCost(list, (s) => s.incoterm) },
+    { title: L("Theo tuyến", "By route"), rows: groupCost(list, routeOf) },
+    { title: L("Theo đối tác", "By partner"), rows: groupCost(list, (s) => s.partner) },
+    { title: L("Theo Incoterm", "By Incoterm"), rows: groupCost(list, (s) => s.incoterm) },
   ];
 
   const notes: string[] = [];
-  if (kpi.costChange != null) notes.push(`Chi phí logistics ${kpi.costChange >= 0 ? "tăng" : "giảm"} ${vi(Math.abs(kpi.costChange), 1)}% so với tháng trước.`);
-  if (groups[0].rows[0]) notes.push(`Tuyến tốn chi phí nhất: ${groups[0].rows[0].label} (${groups[0].rows[0].cost.toLocaleString("vi-VN")} USD, ${vi(groups[0].rows[0].ratio, 1)}% giá trị hàng).`);
-  if (kpi.onTimeRate != null && kpi.onTimeRate < 100) notes.push(`Tỷ lệ đến đúng hạn ${vi(kpi.onTimeRate, 0)}%; trễ bình quân ${vi(kpi.avgLate!, 1)} ngày/lô đã đến.`);
-  if (kpi.overFree) notes.push(`${kpi.overFree} lô vượt free time: kiểm tra chi phí DEM/DET phát sinh.`);
+  if (kpi.costChange != null) notes.push(L(`Chi phí logistics ${kpi.costChange >= 0 ? "tăng" : "giảm"} ${vi(Math.abs(kpi.costChange), 1)}% so với tháng trước.`, `Logistics cost ${kpi.costChange >= 0 ? "rose" : "fell"} ${vi(Math.abs(kpi.costChange), 1)}% vs last month.`));
+  if (groups[0].rows[0]) notes.push(L(`Tuyến tốn chi phí nhất: ${groups[0].rows[0].label} (${vi(groups[0].rows[0].cost, 0)} USD, ${vi(groups[0].rows[0].ratio, 1)}% giá trị hàng).`, `Most expensive route: ${groups[0].rows[0].label} (${vi(groups[0].rows[0].cost, 0)} USD, ${vi(groups[0].rows[0].ratio, 1)}% of cargo value).`));
+  if (kpi.onTimeRate != null && kpi.onTimeRate < 100) notes.push(L(`Tỷ lệ đến đúng hạn ${vi(kpi.onTimeRate, 0)}%; trễ bình quân ${vi(kpi.avgLate!, 1)} ngày/lô đã đến.`, `On-time arrival ${vi(kpi.onTimeRate, 0)}%; average delay ${vi(kpi.avgLate!, 1)} day(s) per arrived shipment.`));
+  if (kpi.overFree) notes.push(L(`${kpi.overFree} lô vượt free time: kiểm tra chi phí DEM/DET phát sinh.`, `${kpi.overFree} shipment(s) exceeded free time: check DEM/DET charges.`));
   const overdue = pays.filter((p) => p.status.level === "bad");
-  if (overdue.length) notes.push(`${overdue.length} khoản thanh toán quá hạn cần xử lý.`);
+  if (overdue.length) notes.push(L(`${overdue.length} khoản thanh toán quá hạn cần xử lý.`, `${overdue.length} overdue payment(s) need attention.`));
 
   return { range: r, kpi, rows, groups, pays, notes };
 }

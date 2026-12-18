@@ -1,12 +1,13 @@
 import { prisma } from "./db";
+import { isLang, type Lang } from "./i18n";
 
-export const DEFAULT_SETTINGS = { freeSea: 7, freeAir: 2, warnDays: 2, docWarnDays: 7, emailAlerts: false };
+export const DEFAULT_SETTINGS = { freeSea: 7, freeAir: 2, warnDays: 2, docWarnDays: 7, emailAlerts: false, lang: "vi" as Lang };
 export type Settings = typeof DEFAULT_SETTINGS;
 
 export async function getSettings(email: string): Promise<Settings> {
   const s = await prisma.userSetting.findUnique({ where: { email } });
   return s
-    ? { freeSea: s.freeSea, freeAir: s.freeAir, warnDays: s.warnDays, docWarnDays: s.docWarnDays, emailAlerts: s.emailAlerts }
+    ? { freeSea: s.freeSea, freeAir: s.freeAir, warnDays: s.warnDays, docWarnDays: s.docWarnDays, emailAlerts: s.emailAlerts, lang: isLang(s.lang) ? s.lang : "vi" }
     : DEFAULT_SETTINGS;
 }
 

@@ -7,6 +7,7 @@ import { requireEmail, requireLogin } from "@/lib/session";
 import { checkCode, clearMfaCookie, setMfaCookie } from "@/lib/mfa";
 import { decryptSecret, encryptSecret, hashRecovery, newRecoveryCodes, newSecret, verifyCode } from "@/lib/totp";
 import { signOut } from "@/auth";
+import { getL } from "@/lib/i18n-server";
 
 export type TfState = { error?: string; message?: string; codes?: string[]; n?: number } | undefined;
 
@@ -37,9 +38,10 @@ export async function confirmSetup(prev: TfState, f: FormData): Promise<TfState>
   const email = await requireEmail();
   const n = (prev?.n ?? 0) + 1;
   const tf = await prisma.twoFactor.findUnique({ where: { email } });
-  if (!tf || tf.enabled) return { error: "Hãy bấm “Bật đăng nhập 2 lớp” để bắt đầu lại.", n };
+  const { L } = await getL();
+  if (!tf || tf.enabled) return { error: L("Hãy bấm “Bật đăng nhập 2 lớp” để bắt đầu lại.", "Click “Turn on two-step sign-in” to start again."), n };
   const step = verifyCode(decryptSecret(tf.secret), str(f, "code"));
-  if (step == null) return { error: "Mã không đúng. Nhập mã 6 số đang hiện trong ứng dụng (đổi sau mỗi 30 giây).", n };
+  if (step == null) return { error: L("Mã không đúng. Nhập mã 6 số đang hiện trong ứng dụng (đổi sau mỗi 30 giây).", "Wrong code. Enter the 6-digit code shown in the app (changes every 30 seconds)."), n };
   const codes = newRecoveryCodes();
   const enabledAt = new Date();
   await prisma.twoFactor.update({
@@ -47,38 +49,41 @@ export async function confirmSetup(prev: TfState, f: FormData): Promise<TfState>
     data: { enabled: true, enabledAt, lastStep: step, recoveryCodes: codes.map(hashRecovery), failedCount: 0 },
   });
   await setMfaCookie(email, enabledAt, false);
-  return { codes, message: "Đã bật đăng nhập 2 lớp.", n };
+  return { codes, message: L("Đã bật đăng nhập 2 lớp.", "Two-step sign-in is on."), n };
 }
 
 /** Tạo bộ mã khôi phục mới (bộ cũ hết hiệu lực). Cần mã 6 số hiện tại. */
 export async function regenerateCodes(prev: TfState, f: FormData): Promise<TfState> {
   const email = await requireEmail();
   const n = (prev?.n ?? 0) + 1;
-  const r = await checkCode(email, str(f, "code"), false);
+  const { L, lang } = await getL();
+  const r = await checkCode(email, str(f, "code"), false, lang);
   if (!r.ok) return { error: r.error, n };
   const codes = newRecoveryCodes();
   await prisma.twoFactor.update({ where: { email }, data: { recoveryCodes: codes.map(hashRecovery) } });
   revalidatePath("/settings");
-  return { codes, message: "Đã tạo bộ mã khôi phục mới. Bộ mã cũ không còn dùng được.", n };
+  return { codes, message: L("Đã tạo bộ mã khôi phục mới. Bộ mã cũ không còn dùng được.", "New recovery codes created. The old ones no longer work."), n };
 }
 
 /** Tắt 2FA. Cần mã 6 số hoặc một mã khôi phục. */
 export async function disableTwoFactor(prev: TfState, f: FormData): Promise<TfState> {
   const email = await requireEmail();
   const n = (prev?.n ?? 0) + 1;
-  const r = await checkCode(email, str(f, "code"), true);
+  const { L, lang } = await getL();
+  const r = await checkCode(email, str(f, "code"), true, lang);
   if (!r.ok) return { error: r.error, n };
   await prisma.twoFactor.delete({ where: { email } });
   await clearMfaCookie();
   revalidatePath("/settings");
-  return { message: "Đã tắt đăng nhập 2 lớp.", n };
+  return { message: L("Đã tắt đăng nhập 2 lớp.", "Two-step sign-in is off."), n };
 }
 
 /** Bước xác minh sau khi đăng nhập Google. */
 export async function verifyLogin(prev: TfState, f: FormData): Promise<TfState> {
   const email = await requireLogin();
   const n = (prev?.n ?? 0) + 1;
-  const r = await checkCode(email, str(f, "code"), true);
+  const { lang } = await getL();
+  const r = await checkCode(email, str(f, "code"), true, lang);
   if (!r.ok) return { error: r.error, n };
   const tf = await prisma.twoFactor.findUnique({ where: { email }, select: { enabledAt: true } });
   if (!tf?.enabledAt) redirect("/dashboard");

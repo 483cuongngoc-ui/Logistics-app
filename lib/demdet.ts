@@ -1,3 +1,4 @@
+import type { Lang } from "./i18n";
 import { daysBetween } from "./format";
 import { readStepDates, stepDate, STEP_RELEASED, STEP_EMPTY_RETURNED } from "./steps";
 
@@ -22,7 +23,7 @@ export interface FreeTimeInput {
 const utcDay = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
 
 /** Tình trạng free time của một lô; null nếu không áp dụng (hàng xuất hoặc chưa đến). */
-export function freeTimeOf<T extends FreeTimeInput>(s: T, opt: FreeOpt, today = new Date()) {
+export function freeTimeOf<T extends FreeTimeInput>(s: T, opt: FreeOpt, today = new Date(), lang: Lang = "vi") {
   if (s.direction !== "IMPORT") return null;
   const t = utcDay(today);
   const sea = s.mode === "SEA";
@@ -41,18 +42,22 @@ export function freeTimeOf<T extends FreeTimeInput>(s: T, opt: FreeOpt, today = 
   const used = until ? daysBetween(start, until) + 1 : null; // ngày đến tính là ngày thứ nhất
   const left = used == null ? null : free - used;
   const deadline = new Date(start.getTime() + (free - 1) * 86400000);
-  const phase = finished
-    ? sea ? "Đã trả container rỗng" : "Đã nhận hàng"
-    : !sea ? "Lưu kho hàng không" : released ? "Giữ container ngoài cảng (DET)" : "Container tại cảng (DEM)";
+  const phase = lang === "en"
+    ? finished
+      ? sea ? "Empty container returned" : "Goods collected"
+      : !sea ? "Air cargo storage" : released ? "Container outside port (DET)" : "Container at port (DEM)"
+    : finished
+      ? sea ? "Đã trả container rỗng" : "Đã nhận hàng"
+      : !sea ? "Lưu kho hàng không" : released ? "Giữ container ngoài cảng (DET)" : "Container tại cảng (DEM)";
   const level = left == null ? "ok" : left < 0 ? "bad" : left <= opt.warnDays && !finished ? "warn" : "ok";
   const releaseDays = releasedAt ? daysBetween(start, releasedAt) : null;
   return { s, start, free, custom: custom != null, used, left, deadline, phase, level, finished, releasedAt, releaseDays, estimated: !s.actualArrival };
 }
 
 /** Các lô đang tính free time (chưa kết thúc), sắp xếp theo số ngày còn lại. */
-export function freeTimeStatus<T extends FreeTimeInput>(list: T[], opt: FreeOpt, today = new Date()) {
+export function freeTimeStatus<T extends FreeTimeInput>(list: T[], opt: FreeOpt, today = new Date(), lang: Lang = "vi") {
   return list
-    .map((s) => freeTimeOf(s, opt, today))
+    .map((s) => freeTimeOf(s, opt, today, lang))
     .filter((x): x is NonNullable<typeof x> => x != null && !x.finished)
     .sort((a, b) => (a.left ?? 0) - (b.left ?? 0));
 }

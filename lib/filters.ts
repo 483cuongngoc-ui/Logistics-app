@@ -5,17 +5,18 @@ import { freeTimeOf, type FreeOpt, type FreeTimeInput } from "./demdet";
 import { docExpiry } from "./docexpiry";
 
 export const STATUS_OPTIONS = [
-  { value: "", label: "Mọi trạng thái" },
-  { value: "chua-bat-dau", label: "Chưa bắt đầu" },
-  { value: "dang-xu-ly", label: "Đang xử lý" },
-  { value: "hoan-tat", label: "Hoàn tất" },
-  { value: "canh-bao", label: "Cảnh báo DEM/DET, lưu kho" },
-  { value: "tre", label: "Trễ so với ETA" },
-  { value: "thieu-chung-tu", label: "Thiếu chứng từ" },
-  { value: "ct-het-han", label: "Chứng từ sắp/đã hết hạn" },
+  { value: "", label: "Mọi trạng thái", en: "All statuses" },
+  { value: "chua-bat-dau", label: "Chưa bắt đầu", en: "Not started" },
+  { value: "dang-xu-ly", label: "Đang xử lý", en: "In progress" },
+  { value: "hoan-tat", label: "Hoàn tất", en: "Completed" },
+  { value: "canh-bao", label: "Cảnh báo DEM/DET, lưu kho", en: "DEM/DET or storage warning" },
+  { value: "tre", label: "Trễ so với ETA", en: "Late vs ETA" },
+  { value: "thieu-chung-tu", label: "Thiếu chứng từ", en: "Missing documents" },
+  { value: "ct-het-han", label: "Chứng từ sắp/đã hết hạn", en: "Documents expiring/expired" },
 ] as const;
 
 export const SORT_OPTIONS = { code: "Mã lô", etd: "ETD", eta: "ETA", progress: "Tiến độ", cost: "Chi phí" } as const;
+export const SORT_EN: Record<SortKey, string> = { code: "Code", etd: "ETD", eta: "ETA", progress: "Progress", cost: "Cost" };
 export type SortKey = keyof typeof SORT_OPTIONS;
 
 export interface ListParams { q: string; direction: string; mode: string; status: string; sort: SortKey; dir: "asc" | "desc" }

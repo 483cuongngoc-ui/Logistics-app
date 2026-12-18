@@ -34,3 +34,10 @@ export const INCOTERM_NOTE: Record<string, string> = {
   DPU: "Giá hóa đơn đã gồm vận tải và dỡ hàng tại nơi đến; xem xét trừ chi phí sau nhập khẩu.",
   DDP: "Người bán chịu cả thuế nhập khẩu; người mua thường không phải nộp thuế.",
 };
+
+export const INCOTERM_NOTE_EN: Record<string, string> = {
+  EXW: "The buyer also bears inland costs and export formalities in the seller's country; add these to the customs value.",
+  DAP: "The invoice price includes carriage to destination; post-importation costs (if separately stated) are deducted from the customs value.",
+  DPU: "The invoice price includes carriage and unloading at destination; consider deducting post-importation costs.",
+  DDP: "The seller also pays import duties; the buyer normally pays no tax.",
+};
