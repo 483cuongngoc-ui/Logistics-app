@@ -47,6 +47,7 @@ model Document {
   shipment   Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
   name       String
   received   Boolean  @default(false)
+  expiresAt  DateTime? // ngày hết hạn hiệu lực (C/O, giấy phép, L/C…)
   sortOrder  Int      @default(0)
 }
 
@@ -56,7 +57,21 @@ model UserSetting {
   freeSea     Int       @default(7) // ngày miễn phí DEM/DET gộp, đường biển (giả định)
   freeAir     Int       @default(2) // ngày lưu kho miễn phí, hàng không (giả định)
   warnDays    Int       @default(2) // báo trước bao nhiêu ngày
+  docWarnDays Int       @default(7) // báo trước khi chứng từ hết hạn
   emailAlerts Boolean   @default(false)
   lastAlertAt DateTime?
   updatedAt   DateTime  @updatedAt
+}
+
+/// Đăng nhập 2 lớp bằng mã 6 số (TOTP, ví dụ Google Authenticator).
+model TwoFactor {
+  email         String    @id
+  secret        String    // khóa TOTP đã mã hóa (AES-256-GCM)
+  enabled       Boolean   @default(false)
+  enabledAt     DateTime?
+  recoveryCodes String[]  // mã khôi phục, lưu dạng băm SHA-256
+  lastStep      Int       @default(0) // chống dùng lại cùng một mã
+  failedCount   Int       @default(0)
+  lockedUntil   DateTime?
+  updatedAt     DateTime  @updatedAt
 }

@@ -1,5 +1,6 @@
 import ExcelJS from "exceljs";
-import { auth } from "@/auth";
+import { apiEmail } from "@/lib/session";
+import { docExpiry, docExpiryText } from "@/lib/docexpiry";
 import { prisma } from "@/lib/db";
 import { calcImport, logisticsCost } from "@/lib/calc";
 import { getSteps, progress, DIRECTION_LABEL, MODE_LABEL } from "@/lib/process";
@@ -26,8 +27,7 @@ function styleHeader(ws: ExcelJS.Worksheet, filter = true) {
 }
 
 export async function GET(req: Request) {
-  const session = await auth();
-  const email = session?.user?.email?.toLowerCase();
+  const email = await apiEmail();
   if (!email) return new Response("Bạn cần đăng nhập.", { status: 401 });
 
   const params = parseListParams(Object.fromEntries(new URL(req.url).searchParams));
@@ -36,7 +36,8 @@ export async function GET(req: Request) {
     include: { documents: { orderBy: { sortOrder: "asc" } } },
     orderBy: [{ etd: "desc" }, { createdAt: "desc" }],
   });
-  const list = filterAndSort(all, params, await getSettings(email));
+  const opt = await getSettings(email);
+  const list = filterAndSort(all, params, opt);
 
   const wb = new ExcelJS.Workbook();
   wb.creator = "Logistics Hub";
@@ -139,11 +140,18 @@ export async function GET(req: Request) {
     { header: "Mã lô", key: "code", width: 14 },
     { header: "Chứng từ", key: "name", width: 40 },
     { header: "Trạng thái", key: "status", width: 14 },
+    { header: "Ngày hết hạn", key: "exp", width: 14, style: { numFmt: "dd/mm/yyyy" } },
+    { header: "Hạn hiệu lực", key: "expText", width: 18 },
   ];
   for (const s of list) {
     for (const d of s.documents) {
-      const row = wd.addRow({ code: s.code, name: d.name, status: d.received ? "Đã có" : "Chưa có" });
+      const ex = docExpiry(d.expiresAt, opt.docWarnDays);
+      const row = wd.addRow({
+        code: s.code, name: d.name, status: d.received ? "Đã có" : "Chưa có",
+        exp: d.expiresAt ?? null, expText: ex ? docExpiryText(ex.left) : "",
+      });
       if (!d.received) row.getCell("status").font = { color: { argb: "FFC00000" } };
+      if (ex && ex.level !== "ok") row.getCell("expText").font = { color: { argb: ex.level === "bad" ? "FFC00000" : "FFB45309" }, bold: true };
     }
   }
   styleHeader(wd);

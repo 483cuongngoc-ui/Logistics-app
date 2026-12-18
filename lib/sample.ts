@@ -22,10 +22,13 @@ export function sampleShipments() {
     },
     {
       docsReceived: 6,
+      // Hạn hiệu lực giả định: minh họa thẻ "Chứng từ sắp hết hạn" trên Dashboard.
+      docExpiry: { "Giấy chứng nhận xuất xứ": 4 },
       data: { code: "MAU-NK-003", direction: "IMPORT", mode: "SEA", incoterm: "CIF", origin: "Laem Chabang (THLCH)", destination: "Cát Lái (VNCLI)", partner: "Công ty D (Thái Lan)", cargo: "Nhựa nguyên sinh", hsCode: "3901.10", equipment: "2x40DC", etd: d(-8), eta: d(3), actualArrival: null, invoiceValue: 32000, freight: 900, insurance: 40, otherCosts: 600, dutyRate: 0, vatRate: 10, exchangeRate: 25000, notes: "Số liệu giả định – C/O form D hưởng thuế 0%", completedSteps: range(8) },
     },
     {
       docsReceived: 3,
+      docExpiry: { "Booking Confirmation": -1 },
       data: { code: "MAU-XK-002", direction: "EXPORT", mode: "AIR", incoterm: "FCA", origin: "Nội Bài (HAN)", destination: "Narita (NRT)", partner: "Công ty E (Nhật Bản)", cargo: "Hàng may mặc", hsCode: "6205.20", equipment: "540 kg", etd: d(5), eta: d(6), actualArrival: null, invoiceValue: 22000, freight: 0, insurance: 0, otherCosts: 150, dutyRate: 0, vatRate: 0, exchangeRate: 25000, notes: "Số liệu giả định", completedSteps: range(4) },
     },
     {
@@ -46,6 +49,14 @@ export function sampleShipments() {
 
 const iso = (x: Date) => x.toISOString().slice(0, 10);
 const plus = (x: Date, n: number) => new Date(x.getTime() + n * day);
+
+/** Ngày hết hạn giả định của chứng từ (khớp theo phần đầu tên), hoặc null. */
+export function sampleDocExpiry(map: Partial<Record<string, number>> | undefined, name: string): Date | null {
+  if (!map) return null;
+  const key = Object.keys(map).find((k) => name.startsWith(k));
+  const off = key === undefined ? undefined : map[key];
+  return off === undefined ? null : d(off);
+}
 
 /** Ngày hoàn thành giả định cho từng bước, bám theo ETD và ngày đến; không vượt quá hôm nay. */
 function withStepDates<T extends { data: { direction: string; etd: Date | null; eta: Date | null; actualArrival: Date | null; completedSteps: number[] } }>(list: T[]) {

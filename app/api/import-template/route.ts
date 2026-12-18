@@ -1,11 +1,10 @@
-import { auth } from "@/auth";
+import { apiEmail } from "@/lib/session";
 import { buildTemplate } from "@/lib/importer";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const session = await auth();
-  if (!session?.user?.email) return new Response("Bạn cần đăng nhập.", { status: 401 });
+  if (!(await apiEmail())) return new Response("Bạn cần đăng nhập.", { status: 401 });
   const buf = await buildTemplate();
   return new Response(new Uint8Array(buf), {
     headers: {

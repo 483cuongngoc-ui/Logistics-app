@@ -24,7 +24,7 @@ export default async function ShipmentsPage({ searchParams }: { searchParams: Pr
   const { q, direction, mode, status } = p;
   const all = await prisma.shipment.findMany({
     where: shipmentWhere(email, p),
-    include: { documents: { select: { received: true } } },
+    include: { documents: { select: { received: true, expiresAt: true } } },
     orderBy: [{ etd: "desc" }, { createdAt: "desc" }],
   });
   const list = filterAndSort(all, p, await getSettings(email));

@@ -9,7 +9,8 @@ import ConfirmButton from "@/components/ConfirmButton";
 import { groupCost, routeOf, type GroupRow } from "@/lib/reports";
 import { freeTimeStatus, freeTimeOf } from "@/lib/demdet";
 import { getSettings, mailConfigured, DEFAULT_SETTINGS } from "@/lib/settings";
-import { saveSettings, sendTestAlert } from "../shipments/actions";
+import { saveSettings, sendTestAlert, saveDocWarn } from "../shipments/actions";
+import { docExpiryStatus, docExpiryText } from "@/lib/docexpiry";
 
 function CostTable({ rows }: { rows: GroupRow[] }) {
   const top = rows.slice(0, 6);
@@ -49,7 +50,7 @@ const LBL = { display: "flex", flexDirection: "row", alignItems: "center", gap: 
 
 const MAIL_MSG: Record<string, { cls: string; text: string }> = {
   sent: { cls: "ok", text: "Đã gửi email thử tới hộp thư của bạn. Nếu không thấy, hãy xem thư mục Spam." },
-  none: { cls: "ok", text: "Hiện không có lô nào sắp hết hoặc quá free time nên không có gì để gửi." },
+  none: { cls: "ok", text: "Hiện không có lô nào sắp hết free time hay chứng từ sắp hết hạn nên không có gì để gửi." },
   nocfg: { cls: "warn", text: "Máy chủ chưa được cấu hình gửi email (SMTP)." },
   error: { cls: "bad", text: "Gửi email thất bại. Kiểm tra lại cấu hình SMTP (tài khoản, mật khẩu ứng dụng)." },
 };
@@ -58,7 +59,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const mailMsg = MAIL_MSG[(await searchParams).mail ?? ""];
   const email = await requireEmail();
   const opt = await getSettings(email);
-  const list = await prisma.shipment.findMany({ where: { userEmail: email }, include: { documents: { select: { received: true } } } });
+  const list = await prisma.shipment.findMany({ where: { userEmail: email }, include: { documents: { select: { id: true, name: true, received: true, expiresAt: true } } } });
 
   if (list.length === 0) {
     return (
@@ -113,6 +114,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     .filter((s) => s.eta && !s.actualArrival && daysBetween(today, s.eta) >= -3 && daysBetween(today, s.eta) <= 14)
     .sort((a, b) => a.eta!.getTime() - b.eta!.getTime());
   const freeTime = freeTimeStatus(list, opt, today);
+  const docAlerts = docExpiryStatus(list, opt.docWarnDays, today);
   const overdue = freeTime.filter((x) => x.level === "bad").length;
   const nearDue = freeTime.filter((x) => x.level === "warn").length;
   // Thời gian giải phóng hàng (từ ngày đến tới khi thông quan, lấy hàng) và thời gian hoàn tất trả rỗng / nhận hàng
@@ -203,6 +205,41 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           “Thông quan, nhận hàng” (hàng không) là xong để tắt cảnh báo; ngày hoàn thành từng bước sửa được trong trang lô hàng.
           {opt.emailAlerts && !mailConfigured() && <> <b>Lưu ý:</b> máy chủ chưa được cấu hình gửi email nên chưa gửi được thư nhắc.</>}
         </p>
+      </div>
+
+      <div className="card" style={{ marginTop: 16 }} id="chungtu">
+        <div className="page-head" style={{ marginBottom: 8, alignItems: "flex-start" }}>
+          <div>
+            <h2 style={{ margin: 0 }}>Chứng từ sắp hết hạn</h2>
+            <p className="small muted" style={{ margin: "4px 0 0" }}>
+              C/O, L/C, giấy phép, kiểm dịch… của các lô chưa hoàn tất, đã hết hạn hoặc còn ≤ {opt.docWarnDays} ngày.
+              {" "}{docAlerts.filter((x) => x.level === "bad").length > 0 && <span className="badge bad">{docAlerts.filter((x) => x.level === "bad").length} đã hết hạn</span>}
+            </p>
+          </div>
+          <form className="small" action={saveDocWarn} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <label style={LBL}>Báo trước <input name="docWarnDays" type="number" min="0" max="180" defaultValue={opt.docWarnDays} style={{ width: 64, padding: "4px 6px" }} /> ngày</label>
+            <button className="btn ghost sm" type="submit">Lưu</button>
+          </form>
+        </div>
+        {docAlerts.length === 0 ? (
+          <p className="muted small" style={{ margin: 0 }}>Không có chứng từ nào sắp hết hạn. Nhập ngày hết hạn trong checklist chứng từ của từng lô để được cảnh báo.</p>
+        ) : (
+          <div style={{ overflowX: "auto" }}>
+            <table className="t">
+              <thead><tr><th>Lô hàng</th><th>Chứng từ</th><th>Ngày hết hạn</th><th>Trạng thái</th></tr></thead>
+              <tbody>
+                {docAlerts.map((x) => (
+                  <tr key={x.d.id}>
+                    <td><Link href={`/shipments/${x.s.id}`}>{x.s.code}</Link></td>
+                    <td className="small">{x.d.name}</td>
+                    <td className="small">{fmtDate(x.d.expiresAt)}</td>
+                    <td><span className={`badge ${x.level}`}>{docExpiryText(x.left)}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       <div className="card" style={{ marginTop: 16 }}>

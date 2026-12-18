@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireEmail } from "@/lib/session";
 import { defaultDocuments, SEA_ONLY } from "@/lib/process";
-import { sampleShipments } from "@/lib/sample";
+import { sampleDocExpiry, sampleShipments } from "@/lib/sample";
 import { readStepDates, todayISO } from "@/lib/steps";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
@@ -159,6 +159,23 @@ export async function toggleDocument(shipmentId: string, docId: string) {
   refresh(shipmentId);
 }
 
+/** Ngày hết hạn của chứng từ (để trống = bỏ theo dõi hạn). */
+export async function setDocExpiry(shipmentId: string, docId: string, f: FormData) {
+  const email = await requireEmail();
+  await owned(shipmentId, email);
+  await prisma.document.updateMany({ where: { id: docId, shipmentId }, data: { expiresAt: date(f, "expiresAt") } });
+  refresh(shipmentId);
+}
+
+/** Số ngày báo trước khi chứng từ hết hạn. */
+export async function saveDocWarn(f: FormData) {
+  const email = await requireEmail();
+  const n = parseInt(str(f, "docWarnDays"), 10);
+  const docWarnDays = Number.isFinite(n) && n >= 0 && n <= 180 ? n : 7;
+  await prisma.userSetting.upsert({ where: { email }, create: { email, docWarnDays }, update: { docWarnDays } });
+  refresh();
+}
+
 export async function addDocument(shipmentId: string, f: FormData) {
   const email = await requireEmail();
   await owned(shipmentId, email);
@@ -189,6 +206,7 @@ export async function createSampleData() {
             name,
             sortOrder: i,
             received: i < s.docsReceived,
+            expiresAt: sampleDocExpiry("docExpiry" in s ? s.docExpiry : undefined, name),
           })),
         },
       },

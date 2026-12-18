@@ -2,6 +2,7 @@ import nodemailer from "nodemailer";
 import { prisma } from "./db";
 import { fmtDate } from "./format";
 import { freeTimeStatus } from "./demdet";
+import { docExpiryStatus, docExpiryText } from "./docexpiry";
 import { getSettings, mailConfigured } from "./settings";
 
 /**
@@ -33,56 +34,90 @@ const esc = (s: string) =>
 
 const statusText = (left: number) => (left < 0 ? `Quá hạn ${-left} ngày` : left === 0 ? "Hết hạn hôm nay" : `Còn ${left} ngày`);
 
-/** Dựng thư nhắc cho một người dùng; null nếu không có lô nào sắp hết hoặc đã quá free time. */
+const TD = "padding:6px 8px;border-bottom:1px solid #eee";
+const TH = "padding:6px 8px";
+const color = (left: number) => (left < 0 ? "#b42318" : "#b54708");
+
+/** Dựng thư nhắc cho một người dùng; null nếu không có lô nào cần nhắc (free time hoặc chứng từ sắp hết hạn). */
 export async function buildAlert(email: string, today = new Date()) {
   const opt = await getSettings(email);
-  const list = await prisma.shipment.findMany({ where: { userEmail: email } });
+  const list = await prisma.shipment.findMany({
+    where: { userEmail: email },
+    include: { documents: { select: { id: true, name: true, expiresAt: true } } },
+  });
   const items = freeTimeStatus(list, opt, today).filter((x) => x.level !== "ok");
-  if (items.length === 0) return null;
+  const docs = docExpiryStatus(list, opt.docWarnDays, today);
+  if (items.length === 0 && docs.length === 0) return null;
 
   const bad = items.filter((x) => x.level === "bad").length;
   const warn = items.length - bad;
   const url = baseUrl();
-  const subject =
-    `[Logistics Hub] ${bad ? `${bad} lô quá free time` : ""}${bad && warn ? ", " : ""}${warn ? `${warn} lô sắp hết free time` : ""}`;
+  const parts = [
+    bad ? `${bad} lô quá free time` : "",
+    warn ? `${warn} lô sắp hết free time` : "",
+    docs.length ? `${docs.length} chứng từ sắp/đã hết hạn` : "",
+  ].filter(Boolean);
+  const subject = `[Logistics Hub] ${parts.join(", ")}`;
 
-  const rows = items
+  const ftRows = items
     .map((x) => {
       const left = x.left ?? 0;
-      const status = statusText(left);
-      const color = left < 0 ? "#b42318" : "#b54708";
       return `<tr>
-<td style="padding:6px 8px;border-bottom:1px solid #eee"><a href="${url}/shipments/${x.s.id}">${esc(x.s.code)}</a></td>
-<td style="padding:6px 8px;border-bottom:1px solid #eee">${esc(x.phase)}</td>
-<td style="padding:6px 8px;border-bottom:1px solid #eee">${fmtDate(x.start)}${x.estimated ? " (ETA)" : ""}</td>
-<td style="padding:6px 8px;border-bottom:1px solid #eee">${x.free} ngày</td>
-<td style="padding:6px 8px;border-bottom:1px solid #eee">${fmtDate(x.deadline)}</td>
-<td style="padding:6px 8px;border-bottom:1px solid #eee;color:${color};font-weight:600">${status}</td>
+<td style="${TD}"><a href="${url}/shipments/${x.s.id}">${esc(x.s.code)}</a></td>
+<td style="${TD}">${esc(x.phase)}</td>
+<td style="${TD}">${fmtDate(x.start)}${x.estimated ? " (ETA)" : ""}</td>
+<td style="${TD}">${x.free} ngày</td>
+<td style="${TD}">${fmtDate(x.deadline)}</td>
+<td style="${TD};color:${color(left)};font-weight:600">${statusText(left)}</td>
 </tr>`;
     })
     .join("");
+  const docRows = docs
+    .map((x) => `<tr>
+<td style="${TD}"><a href="${url}/shipments/${x.s.id}">${esc(x.s.code)}</a></td>
+<td style="${TD}">${esc(x.d.name)}</td>
+<td style="${TD}">${fmtDate(x.d.expiresAt)}</td>
+<td style="${TD};color:${color(x.left)};font-weight:600">${docExpiryText(x.left)}</td>
+</tr>`)
+    .join("");
 
-  const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1f2937">
-<p>Chào bạn,</p>
+  const ftHtml = items.length
+    ? `<h3 style="font-size:15px;margin:16px 0 6px">Free time DEM/DET và lưu kho</h3>
 <p>Các lô hàng nhập dưới đây đã quá hoặc sắp hết thời gian miễn phí (free time). Hãy sắp xếp lấy hàng / trả container rỗng sớm để tránh phí DEM/DET hoặc phí lưu kho.</p>
 <table style="border-collapse:collapse;font-size:13px">
 <thead><tr style="background:#f3f4f6;text-align:left">
-<th style="padding:6px 8px">Mã lô</th><th style="padding:6px 8px">Giai đoạn</th><th style="padding:6px 8px">Ngày đến</th>
-<th style="padding:6px 8px">Free time</th><th style="padding:6px 8px">Hạn cuối</th><th style="padding:6px 8px">Tình trạng</th>
-</tr></thead><tbody>${rows}</tbody></table>
-<p><a href="${url}/dashboard#demdet">Mở bảng điều khiển</a></p>
+<th style="${TH}">Mã lô</th><th style="${TH}">Giai đoạn</th><th style="${TH}">Ngày đến</th>
+<th style="${TH}">Free time</th><th style="${TH}">Hạn cuối</th><th style="${TH}">Tình trạng</th>
+</tr></thead><tbody>${ftRows}</tbody></table>`
+    : "";
+  const docHtml = docs.length
+    ? `<h3 style="font-size:15px;margin:16px 0 6px">Chứng từ sắp hết hạn</h3>
+<p>Các chứng từ dưới đây đã hết hạn hoặc còn ≤ ${opt.docWarnDays} ngày. Hãy xin cấp lại / gia hạn (ví dụ tu chỉnh L/C) trước khi dùng.</p>
+<table style="border-collapse:collapse;font-size:13px">
+<thead><tr style="background:#f3f4f6;text-align:left">
+<th style="${TH}">Mã lô</th><th style="${TH}">Chứng từ</th><th style="${TH}">Ngày hết hạn</th><th style="${TH}">Tình trạng</th>
+</tr></thead><tbody>${docRows}</tbody></table>`
+    : "";
+
+  const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1f2937">
+<p>Chào bạn,</p>
+${ftHtml}
+${docHtml}
+<p style="margin-top:16px"><a href="${url}/dashboard">Mở bảng điều khiển</a></p>
 <p style="color:#6b7280;font-size:12px">Số ngày free time lấy theo cài đặt của bạn (biển ${opt.freeSea} ngày, hàng không ${opt.freeAir} ngày) hoặc theo ghi chú "free time N" của từng lô. Hãy đối chiếu với thông báo hàng đến (A/N) và hợp đồng với hãng tàu.<br>
 Tắt thư nhắc: bỏ chọn "Email nhắc mỗi sáng" trên bảng điều khiển.</p>
 </div>`;
 
   const text = [
-    "Các lô hàng đã quá hoặc sắp hết free time:",
+    ...(items.length ? ["Các lô hàng đã quá hoặc sắp hết free time:"] : []),
     ...items.map((x) => `- ${x.s.code}: ${x.phase}, hạn cuối ${fmtDate(x.deadline)}, ${statusText(x.left ?? 0).toLowerCase()}`),
+    ...(docs.length ? ["", "Chứng từ sắp hết hạn:"] : []),
+    ...docs.map((x) => `- ${x.s.code}: ${x.d.name}, hết hạn ${fmtDate(x.d.expiresAt)}, ${docExpiryText(x.left).toLowerCase()}`),
     "",
-    `Bảng điều khiển: ${url}/dashboard#demdet`,
+    `Bảng điều khiển: ${url}/dashboard`,
   ].join("\n");
 
-  return { subject, html, text, count: items.length };
+  return { subject, html, text, count: items.length + docs.length };
 }
 
 export async function sendMail(to: string, msg: { subject: string; html: string; text: string }) {

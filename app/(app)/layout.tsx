@@ -1,10 +1,11 @@
 import Link from "next/link";
-import { auth, signOut } from "@/auth";
-import { redirect } from "next/navigation";
+import { auth } from "@/auth";
+import { requireEmail } from "@/lib/session";
+import { logout } from "./settings/actions";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const s = await auth();
-  if (!s?.user) redirect("/");
+  await requireEmail(); // chuyển sang bước nhập mã nếu đã bật 2FA mà chưa xác minh
+  const s = (await auth())!;
   return (
     <>
       <header className="nav">
@@ -14,16 +15,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <Link href="/dashboard">Dashboard</Link>
             <Link href="/shipments">Lô hàng</Link>
             <Link href="/calculator">Tính toán</Link>
+            <Link href="/settings">Cài đặt</Link>
           </nav>
           <div className="user">
-            {s.user.image && <img src={s.user.image} alt="" referrerPolicy="no-referrer" />}
-            <span>{s.user.name ?? s.user.email}</span>
-            <form
-              action={async () => {
-                "use server";
-                await signOut({ redirectTo: "/" });
-              }}
-            >
+            {s.user?.image && <img src={s.user!.image} alt="" referrerPolicy="no-referrer" />}
+            <span>{s.user?.name ?? s.user?.email}</span>
+            <form action={logout}>
               <button className="btn ghost sm" type="submit">Đăng xuất</button>
             </form>
           </div>

@@ -3,11 +3,12 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireEmail } from "@/lib/session";
 import { getSteps, progress, DIRECTION_LABEL, MODE_LABEL } from "@/lib/process";
-import { fmtDate, usd, daysBetween } from "@/lib/format";
+import { fmtDate, usd, daysBetween, inputDate } from "@/lib/format";
 import { logisticsCost } from "@/lib/calc";
 import CostTable from "@/components/CostTable";
 import ConfirmButton from "@/components/ConfirmButton";
-import { toggleStep, setStepDate, toggleDocument, addDocument, removeDocument, deleteShipment } from "../actions";
+import { toggleStep, setStepDate, toggleDocument, addDocument, removeDocument, deleteShipment, setDocExpiry } from "../actions";
+import { docExpiry, docExpiryText } from "@/lib/docexpiry";
 import { readStepDates } from "@/lib/steps";
 import { freeTimeOf } from "@/lib/demdet";
 import { getSettings } from "@/lib/settings";
@@ -25,7 +26,8 @@ export default async function ShipmentPage({ params }: { params: Promise<{ id: s
   const p = progress(s.completedSteps, steps.length);
   const got = s.documents.filter((d) => d.received).length;
   const dates = readStepDates(s.stepDates);
-  const ft = freeTimeOf(s, await getSettings(email));
+  const opt = await getSettings(email);
+  const ft = freeTimeOf(s, opt);
   let arrival: { text: string; cls: string } | null = null;
   if (s.actualArrival && s.eta) {
     const late = daysBetween(s.eta, s.actualArrival);
@@ -89,19 +91,33 @@ export default async function ShipmentPage({ params }: { params: Promise<{ id: s
           <div className="card">
             <h2>Checklist chứng từ</h2>
             <ul className="docs">
-              {s.documents.map((d) => (
-                <li key={d.id}>
-                  <form action={toggleDocument.bind(null, s.id, d.id)} style={{ flex: 1 }}>
-                    <button className={`doc ${d.received ? "on" : ""}`} type="submit">
-                      <span className="box">{d.received ? "✓" : ""}</span>{d.name}
-                    </button>
-                  </form>
-                  <form action={removeDocument.bind(null, s.id, d.id)}>
-                    <ConfirmButton className="x" message={`Xóa "${d.name}" khỏi checklist?`}>×</ConfirmButton>
-                  </form>
-                </li>
-              ))}
+              {s.documents.map((d) => {
+                const ex = docExpiry(d.expiresAt, opt.docWarnDays);
+                return (
+                  <li key={d.id}>
+                    <form action={toggleDocument.bind(null, s.id, d.id)} style={{ flex: 1 }}>
+                      <button className={`doc ${d.received ? "on" : ""}`} type="submit">
+                        <span className="box">{d.received ? "✓" : ""}</span>{d.name}
+                      </button>
+                    </form>
+                    <form action={removeDocument.bind(null, s.id, d.id)}>
+                      <ConfirmButton className="x" message={`Xóa "${d.name}" khỏi checklist?`}>×</ConfirmButton>
+                    </form>
+                    <form action={setDocExpiry.bind(null, s.id, d.id)} className="docexp">
+                      <label>Hết hạn
+                        <input type="date" name="expiresAt" defaultValue={inputDate(d.expiresAt)} aria-label={`Ngày hết hạn ${d.name}`} />
+                      </label>
+                      <button className="btn ghost sm" type="submit">Lưu</button>
+                      {ex && <span className={`badge ${ex.level}`}>{docExpiryText(ex.left)}</span>}
+                    </form>
+                  </li>
+                );
+              })}
             </ul>
+            <p className="small muted" style={{ margin: "8px 0 0" }}>
+              Nhập <b>ngày hết hạn</b> cho chứng từ có thời hạn hiệu lực (C/O, L/C, giấy phép, kiểm dịch…) theo ngày ghi trên chứng từ.
+              Web sẽ cảnh báo trước {opt.docWarnDays} ngày.
+            </p>
             <form action={addDocument.bind(null, s.id)} className="inline" style={{ marginTop: 12 }}>
               <input name="name" placeholder="Thêm chứng từ (VD: Giấy chứng nhận kiểm dịch)" required />
               <button className="btn ghost" type="submit">Thêm</button>

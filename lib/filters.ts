@@ -2,6 +2,7 @@ import { getSteps, progress } from "./process";
 import { logisticsCost } from "./calc";
 import { daysBetween } from "./format";
 import { freeTimeOf, type FreeOpt, type FreeTimeInput } from "./demdet";
+import { docExpiry } from "./docexpiry";
 
 export const STATUS_OPTIONS = [
   { value: "", label: "Mọi trạng thái" },
@@ -11,6 +12,7 @@ export const STATUS_OPTIONS = [
   { value: "canh-bao", label: "Cảnh báo DEM/DET, lưu kho" },
   { value: "tre", label: "Trễ so với ETA" },
   { value: "thieu-chung-tu", label: "Thiếu chứng từ" },
+  { value: "ct-het-han", label: "Chứng từ sắp/đã hết hạn" },
 ] as const;
 
 export const SORT_OPTIONS = { code: "Mã lô", etd: "ETD", eta: "ETA", progress: "Tiến độ", cost: "Chi phí" } as const;
@@ -39,16 +41,17 @@ export function shipmentWhere(email: string, p: ListParams) {
 
 type Item = FreeTimeInput & {
   etd: Date | null; freight: number; insurance: number; otherCosts: number;
-  documents: { received: boolean }[];
+  documents: { received: boolean; expiresAt?: Date | null }[];
 };
 
 /** Lọc theo trạng thái (tính từ tiến độ, ngày, chứng từ) và sắp xếp. */
-export function filterAndSort<T extends Item>(list: T[], p: ListParams, opt: FreeOpt, today = new Date()) {
+export function filterAndSort<T extends Item>(list: T[], p: ListParams, opt: FreeOpt & { docWarnDays?: number }, today = new Date()) {
   const info = new Map(list.map((s) => {
     const pr = progress(s.completedSteps, getSteps(s.direction, s.mode).length);
     const ft = freeTimeOf(s, opt, today);
     const late = s.eta ? (s.actualArrival ? daysBetween(s.eta, s.actualArrival) > 0 : daysBetween(s.eta, today) > 0) : false;
-    return [s.id, { pr, ft, late, missingDocs: s.documents.some((d) => !d.received) }];
+    const docExp = pr.done < pr.total && s.documents.some((d) => (docExpiry(d.expiresAt ?? null, opt.docWarnDays ?? 7, today)?.level ?? "ok") !== "ok");
+    return [s.id, { pr, ft, late, missingDocs: s.documents.some((d) => !d.received), docExp }];
   }));
   const keep = (s: T) => {
     const i = info.get(s.id)!;
@@ -59,6 +62,7 @@ export function filterAndSort<T extends Item>(list: T[], p: ListParams, opt: Fre
       case "canh-bao": return !!i.ft && !i.ft.finished && i.ft.level !== "ok";
       case "tre": return i.late;
       case "thieu-chung-tu": return i.missingDocs;
+      case "ct-het-han": return i.docExp;
       default: return true;
     }
   };
