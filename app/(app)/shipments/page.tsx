@@ -86,7 +86,7 @@ export default async function ShipmentsPage({ searchParams }: { searchParams: Pr
                 const got = s.documents.filter((d) => d.received).length;
                 return (
                   <tr key={s.id}>
-                    <td><Link href={`/shipments/${s.id}`} style={{ whiteSpace: "nowrap" }}><b>{s.code}</b></Link><div className="small muted">{s.cargo}</div></td>
+                    <td><Link href={`/shipments/${s.id}`} style={{ whiteSpace: "nowrap" }}><b>{s.code}</b></Link><div className="small muted">{s.cargo}</div>{s.blNo && <div className="small muted">{s.mode === "SEA" ? "B/L" : "AWB"}: {s.blNo}</div>}</td>
                     <td>
                       <span className={`badge ${s.direction === "IMPORT" ? "imp" : "exp"}`}>{DIRECTION_LABEL[s.direction]}</span>{" "}
                       <span className="small">{s.mode === "SEA" ? "🚢" : "✈️"} {MODE_LABEL[s.mode]} · {s.incoterm}</span>

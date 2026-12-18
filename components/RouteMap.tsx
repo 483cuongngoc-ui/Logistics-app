@@ -47,7 +47,7 @@ export default function RouteMap({ items, height = 420, filters = true }: { item
     (async () => {
       const L = (await import("leaflet")).default;
       if (!alive || !box.current || map.current) return;
-      const m = L.map(box.current, { worldCopyJump: false, minZoom: 1, scrollWheelZoom: false }).setView([20, 110], 2);
+      const m = L.map(box.current, { worldCopyJump: false, minZoom: 1, scrollWheelZoom: false, zoomAnimation: false, fadeAnimation: false, markerZoomAnimation: false }).setView([20, 110], 2);
       L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 12,
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
@@ -58,6 +58,8 @@ export default function RouteMap({ items, height = 420, filters = true }: { item
     })();
     return () => {
       alive = false;
+      map.current?.stop();
+      map.current?.off();
       map.current?.remove();
       map.current = null;
     };

@@ -8,7 +8,7 @@ import { inputDate } from "@/lib/format";
 
 type S = {
   code?: string; direction?: string; mode?: string; incoterm?: string; origin?: string; destination?: string;
-  partner?: string; cargo?: string; hsCode?: string; equipment?: string; etd?: Date | null; eta?: Date | null;
+  partner?: string; cargo?: string; hsCode?: string; equipment?: string; carrier?: string; voyage?: string; blNo?: string; bookingNo?: string; containerNos?: string; etd?: Date | null; eta?: Date | null;
   actualArrival?: Date | null; invoiceValue?: number; freight?: number; insurance?: number; otherCosts?: number;
   dutyRate?: number; vatRate?: number; exchangeRate?: number; notes?: string;
 };
@@ -70,6 +70,16 @@ export default function ShipmentForm({
           <label>ETD (dự kiến đi)<input type="date" name="etd" defaultValue={inputDate(s.etd)} /></label>
           <label>ETA (dự kiến đến)<input type="date" name="eta" defaultValue={inputDate(s.eta)} /></label>
           <label>Ngày đến thực tế<input type="date" name="actualArrival" defaultValue={inputDate(s.actualArrival)} /><span className="hint">Dùng để tính tỷ lệ đúng hạn và lead time</span></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Chứng từ vận tải</legend>
+        <div className="fields">
+          <label>Hãng tàu / hãng bay<input name="carrier" defaultValue={s.carrier} placeholder="VD: Maersk, Vietnam Airlines" /></label>
+          <label>Tàu – chuyến / số hiệu chuyến bay<input name="voyage" defaultValue={s.voyage} placeholder="VD: MAERSK XYZ 245E hoặc VN310" /></label>
+          <label>Số B/L hoặc AWB<input name="blNo" defaultValue={s.blNo} placeholder="VD: MAEU123456789 / 738-12345678" /></label>
+          <label>Số booking<input name="bookingNo" defaultValue={s.bookingNo} /></label>
+          <label>Số container<input name="containerNos" defaultValue={s.containerNos} placeholder="VD: MSKU1234565, TGHU7654321" /><span className="hint">Nhiều số cách nhau dấu phẩy</span></label>
         </div>
       </fieldset>
       <fieldset>

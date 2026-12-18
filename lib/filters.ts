@@ -34,7 +34,7 @@ export function shipmentWhere(email: string, p: ListParams) {
     ...(p.direction ? { direction: p.direction } : {}),
     ...(p.mode ? { mode: p.mode } : {}),
     ...(p.q
-      ? { OR: ["code", "partner", "cargo", "origin", "destination"].map((k) => ({ [k]: { contains: p.q, mode: "insensitive" as const } })) }
+      ? { OR: ["code", "partner", "cargo", "origin", "destination", "blNo", "bookingNo", "containerNos", "carrier", "voyage"].map((k) => ({ [k]: { contains: p.q, mode: "insensitive" as const } })) }
       : {}),
   };
 }

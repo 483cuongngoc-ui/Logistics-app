@@ -13,6 +13,11 @@ export const IMPORT_COLUMNS = [
   { key: "cargo", header: "Hàng hóa", aliases: [], example: "Linh kiện điện tử", note: "" },
   { key: "hsCode", header: "Mã HS", aliases: [], example: "8542.31", note: "" },
   { key: "equipment", header: "Container / trọng lượng", aliases: [], example: "1x40HC", note: "" },
+  { key: "carrier", header: "Hãng tàu / hãng bay", aliases: ["Hãng vận chuyển"], example: "Maersk", note: "" },
+  { key: "voyage", header: "Tàu – chuyến / chuyến bay", aliases: ["Tàu/chuyến"], example: "MAERSK XYZ 245E", note: "" },
+  { key: "blNo", header: "Số B/L / AWB", aliases: ["Số B/L", "Số AWB", "Số vận đơn"], example: "MAEU123456789", note: "" },
+  { key: "bookingNo", header: "Số booking", aliases: ["Booking"], example: "", note: "" },
+  { key: "containerNos", header: "Số container", aliases: [], example: "MSKU1234565", note: "Nhiều số cách nhau dấu phẩy" },
   { key: "etd", header: "ETD", aliases: [], example: "05/01/2027", note: "Ngày: dd/mm/yyyy" },
   { key: "eta", header: "ETA", aliases: [], example: "12/01/2027", note: "Ngày: dd/mm/yyyy" },
   { key: "actualArrival", header: "Ngày đến thực tế", aliases: [], example: "", note: "Có thể để trống" },
@@ -32,6 +37,7 @@ export const MAX_ROWS = 500;
 export interface ImportRow {
   code: string; direction: string; mode: string; incoterm: string;
   origin: string; destination: string; partner: string; cargo: string; hsCode: string; equipment: string;
+  carrier: string; voyage: string; blNo: string; bookingNo: string; containerNos: string;
   etd: Date | null; eta: Date | null; actualArrival: Date | null;
   invoiceValue: number; freight: number; insurance: number; otherCosts: number;
   dutyRate: number; vatRate: number; exchangeRate: number; notes: string;
@@ -146,6 +152,8 @@ export async function parseShipmentWorkbook(buf: ArrayBuffer) {
       code, direction: direction ?? "IMPORT", mode: mode ?? "SEA", incoterm,
       origin: text(get("origin")), destination: text(get("destination")), partner: text(get("partner")),
       cargo: text(get("cargo")), hsCode: text(get("hsCode")), equipment: text(get("equipment")),
+      carrier: text(get("carrier")), voyage: text(get("voyage")), blNo: text(get("blNo")), bookingNo: text(get("bookingNo")),
+      containerNos: text(get("containerNos")).toUpperCase(),
       etd: toDate(get("etd"), "ETD", errs), eta: toDate(get("eta"), "ETA", errs), actualArrival: toDate(get("actualArrival"), "Ngày đến thực tế", errs),
       invoiceValue: toNumber(get("invoiceValue"), "Giá trị hóa đơn", errs), freight: toNumber(get("freight"), "Cước vận tải", errs),
       insurance: toNumber(get("insurance"), "Bảo hiểm", errs), otherCosts: toNumber(get("otherCosts"), "Chi phí khác", errs),

@@ -37,6 +37,11 @@ function parse(f: FormData) {
     cargo: str(f, "cargo"),
     hsCode: str(f, "hsCode"),
     equipment: str(f, "equipment"),
+    carrier: str(f, "carrier"),
+    voyage: str(f, "voyage"),
+    blNo: str(f, "blNo"),
+    bookingNo: str(f, "bookingNo"),
+    containerNos: str(f, "containerNos").toUpperCase(),
     etd: date(f, "etd"),
     eta: date(f, "eta"),
     actualArrival: date(f, "actualArrival"),
@@ -116,6 +121,45 @@ export async function deleteShipment(id: string) {
   await prisma.shipment.delete({ where: { id } });
   refresh();
   redirect("/shipments");
+}
+
+/** Nhân bản lô: giữ thông tin thương mại, tuyến, chi phí và danh mục chứng từ; bỏ ngày, tiến độ và số tham chiếu riêng của chuyến. */
+export async function duplicateShipment(id: string) {
+  const email = await requireEmail();
+  const s = await prisma.shipment.findFirst({ where: { id, userEmail: email }, include: { documents: { orderBy: { sortOrder: "asc" } } } });
+  if (!s) throw new Error("Không tìm thấy lô hàng");
+  const base = `${s.code}-COPY`;
+  let code = base;
+  for (let i = 2; await prisma.shipment.findFirst({ where: { userEmail: email, code: { equals: code, mode: "insensitive" } }, select: { id: true } }); i++) {
+    code = `${base}${i}`;
+  }
+  const c = await prisma.shipment.create({
+    data: {
+      userEmail: email,
+      code,
+      direction: s.direction,
+      mode: s.mode,
+      incoterm: s.incoterm,
+      origin: s.origin,
+      destination: s.destination,
+      partner: s.partner,
+      cargo: s.cargo,
+      hsCode: s.hsCode,
+      equipment: s.equipment,
+      carrier: s.carrier,
+      invoiceValue: s.invoiceValue,
+      freight: s.freight,
+      insurance: s.insurance,
+      otherCosts: s.otherCosts,
+      dutyRate: s.dutyRate,
+      vatRate: s.vatRate,
+      exchangeRate: s.exchangeRate,
+      notes: s.notes,
+      documents: { create: s.documents.map((d, i) => ({ name: d.name, sortOrder: i })) },
+    },
+  });
+  refresh();
+  redirect(`/shipments/${c.id}/edit`);
 }
 
 export async function toggleStep(id: string, step: number) {

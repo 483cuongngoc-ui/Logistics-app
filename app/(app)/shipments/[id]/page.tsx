@@ -7,7 +7,7 @@ import { fmtDate, usd, daysBetween, inputDate } from "@/lib/format";
 import { logisticsCost } from "@/lib/calc";
 import CostTable from "@/components/CostTable";
 import ConfirmButton from "@/components/ConfirmButton";
-import { toggleStep, setStepDate, toggleDocument, addDocument, removeDocument, deleteShipment, setDocExpiry } from "../actions";
+import { toggleStep, setStepDate, toggleDocument, addDocument, removeDocument, deleteShipment, setDocExpiry, duplicateShipment } from "../actions";
 import { docExpiry, docExpiryText } from "@/lib/docexpiry";
 import { readStepDates } from "@/lib/steps";
 import { freeTimeOf } from "@/lib/demdet";
@@ -50,6 +50,9 @@ export default async function ShipmentPage({ params }: { params: Promise<{ id: s
         </div>
         <div className="inline">
           <Link className="btn ghost" href={`/shipments/${s.id}/edit`}>Sửa</Link>
+          <form action={duplicateShipment.bind(null, s.id)}>
+            <button className="btn ghost" title="Tạo lô mới cùng tuyến, đối tác, chi phí; bỏ ngày, tiến độ và số B/L">Nhân bản</button>
+          </form>
           <form action={deleteShipment.bind(null, s.id)}>
             <ConfirmButton className="btn danger" message={`Xóa lô hàng ${s.code}?`}>Xóa</ConfirmButton>
           </form>
@@ -151,6 +154,11 @@ export default async function ShipmentPage({ params }: { params: Promise<{ id: s
               <dt>Hàng hóa</dt><dd>{s.cargo || "—"}</dd>
               <dt>Mã HS</dt><dd>{s.hsCode || "—"}</dd>
               <dt>Container / trọng lượng</dt><dd>{s.equipment || "—"}</dd>
+              <dt>Hãng vận chuyển</dt><dd>{s.carrier || "—"}</dd>
+              <dt>{s.mode === "SEA" ? "Tàu / chuyến" : "Chuyến bay"}</dt><dd>{s.voyage || "—"}</dd>
+              <dt>{s.mode === "SEA" ? "Số B/L" : "Số AWB"}</dt><dd>{s.blNo || "—"}</dd>
+              <dt>Booking</dt><dd>{s.bookingNo || "—"}</dd>
+              {s.mode === "SEA" && <><dt>Số container</dt><dd style={{ wordBreak: "break-word" }}>{s.containerNos || "—"}</dd></>}
               <dt>Ghi chú</dt><dd style={{ whiteSpace: "pre-wrap" }}>{s.notes || "—"}</dd>
             </dl>
           </div>

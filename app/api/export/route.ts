@@ -56,6 +56,11 @@ export async function GET(req: Request) {
     { header: "Hàng hóa", key: "cargo", width: 22 },
     { header: "Mã HS", key: "hsCode", width: 11 },
     { header: "Container / trọng lượng", key: "equipment", width: 14 },
+    { header: "Hãng tàu / hãng bay", key: "carrier", width: 16 },
+    { header: "Tàu – chuyến / chuyến bay", key: "voyage", width: 18 },
+    { header: "Số B/L / AWB", key: "blNo", width: 18 },
+    { header: "Số booking", key: "bookingNo", width: 14 },
+    { header: "Số container", key: "containerNos", width: 22 },
     { header: "ETD", key: "etd", width: 11, style: { numFmt: "dd/mm/yyyy" } },
     { header: "ETA", key: "eta", width: 11, style: { numFmt: "dd/mm/yyyy" } },
     { header: "Ngày đến thực tế", key: "actual", width: 12, style: { numFmt: "dd/mm/yyyy" } },
@@ -97,6 +102,11 @@ export async function GET(req: Request) {
       cargo: s.cargo,
       hsCode: s.hsCode,
       equipment: s.equipment,
+      carrier: s.carrier,
+      voyage: s.voyage,
+      blNo: s.blNo,
+      bookingNo: s.bookingNo,
+      containerNos: s.containerNos,
       etd: s.etd ?? null,
       eta: s.eta ?? null,
       actual: s.actualArrival ?? null,
@@ -126,7 +136,8 @@ export async function GET(req: Request) {
   if (list.length) {
     const last = list.length + 1;
     const total = ws.addRow({ code: "TỔNG CỘNG" });
-    for (const col of ["N", "O", "P", "Q", "R", "U", "V", "W", "X", "Z"]) {
+    for (const key of ["invoice", "freight", "insurance", "other", "logCost", "duty", "vat", "totalTax", "landed", "landedVnd"]) {
+      const col = ws.getColumn(key).letter;
       total.getCell(col).value = { formula: `SUM(${col}2:${col}${last})` };
     }
     total.font = { bold: true };

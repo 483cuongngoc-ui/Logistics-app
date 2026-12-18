@@ -20,6 +20,11 @@ model Shipment {
   cargo          String     @default("")
   hsCode         String     @default("")
   equipment      String     @default("") // vd: 2x40HC, 350 kg
+  carrier        String     @default("") // hãng tàu / hãng bay
+  voyage         String     @default("") // tên tàu – số chuyến, hoặc số hiệu chuyến bay
+  blNo           String     @default("") // số B/L hoặc AWB (MAWB/HAWB)
+  bookingNo      String     @default("")
+  containerNos   String     @default("") // số container, cách nhau dấu phẩy
   etd            DateTime?
   eta            DateTime?
   actualArrival  DateTime?
