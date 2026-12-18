@@ -250,3 +250,26 @@ export async function sendTestAlert() {
   }
   redirect(`/dashboard?mail=${result}#demdet`);
 }
+
+/** Lưu tọa độ người dùng tự nhập cho một mã cảng / sân bay (dùng trên bản đồ tuyến). */
+export async function savePlaceCoord(f: FormData) {
+  const email = await requireEmail();
+  const code = str(f, "code").toUpperCase();
+  const lat = parseFloat(str(f, "lat").replace(",", "."));
+  const lon = parseFloat(str(f, "lon").replace(",", "."));
+  if (!/^([A-Z]{2}[A-Z0-9]{3}|[A-Z]{3})$/.test(code)) return;
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
+  await prisma.placeCoord.upsert({
+    where: { userEmail_code: { userEmail: email, code } },
+    create: { userEmail: email, code, lat, lon },
+    update: { lat, lon },
+  });
+  refresh();
+}
+
+export async function deletePlaceCoord(f: FormData) {
+  const email = await requireEmail();
+  const code = str(f, "code").toUpperCase();
+  await prisma.placeCoord.deleteMany({ where: { userEmail: email, code } });
+  refresh();
+}

@@ -11,6 +11,9 @@ import { freeTimeStatus, freeTimeOf } from "@/lib/demdet";
 import { getSettings, mailConfigured, DEFAULT_SETTINGS } from "@/lib/settings";
 import { saveSettings, sendTestAlert, saveDocWarn } from "../shipments/actions";
 import { docExpiryStatus, docExpiryText } from "@/lib/docexpiry";
+import RouteMap from "@/components/RouteMap";
+import { customCoords, mapData } from "@/lib/maproutes";
+import { savePlaceCoord, deletePlaceCoord } from "../shipments/actions";
 
 function CostTable({ rows }: { rows: GroupRow[] }) {
   const top = rows.slice(0, 6);
@@ -122,6 +125,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const releaseDays = ftAll.map((x) => x.releaseDays).filter((n): n is number => n != null);
   const cycleDays = ftAll.filter((x) => x.finished && x.used != null).map((x) => x.used!);
   const overrun = ftAll.filter((x) => x.finished && x.left != null && x.left < 0);
+  const coords = await customCoords(email);
+  const geo = mapData(withP.map(({ s, p }) => ({ ...s, done: p.done >= p.total })), coords.map);
 
   return (
     <>
@@ -140,6 +145,58 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <div className="card kpi"><div className="l">Tỷ lệ giao đúng hạn (OTD)</div><div className="v">{arrived.length ? Math.round((onTime / arrived.length) * 100) + "%" : "—"}</div><div className="small muted">{onTime}/{arrived.length} lô đã đến có ETA</div></div>
         <div className="card kpi"><div className="l">Lead time trung bình</div><div className="v">{leads.length ? avg(leads).toFixed(1) + " ngày" : "—"}</div><div className="small muted">Biển {leadSea.length ? avg(leadSea).toFixed(1) : "—"} · Không {leadAir.length ? avg(leadAir).toFixed(1) : "—"} ngày</div></div>
         <div className="card kpi"><div className="l">Chi phí logistics / giá trị hàng</div><div className="v">{totalVal ? ((totalLog / totalVal) * 100).toFixed(1) + "%" : "—"}</div><div className="small muted">{usd(totalLog)} / {usd(totalVal)}</div></div>
+      </div>
+
+      <div className="card" id="bando" style={{ marginTop: 16 }}>
+        <h2 style={{ marginTop: 0 }}>Bản đồ tuyến vận chuyển</h2>
+        <p className="small muted" style={{ marginTop: 0 }}>
+          Mỗi đường là một tuyến từ nơi đi tới nơi đến; đường càng đậm càng nhiều lô. Bấm vào điểm hoặc tuyến để xem lô hàng.
+          Vị trí lấy theo mã cảng (UN/LOCODE, ví dụ <code>VNCLI</code>) hoặc mã sân bay (IATA, ví dụ <code>SGN</code>) ghi trong ngoặc ở ô Nơi đi / Nơi đến; tọa độ gần đúng.
+        </p>
+        <RouteMap items={geo.items} />
+        {(geo.missing.length > 0 || coords.rows.length > 0) && (
+          <details style={{ marginTop: 12 }} open={geo.missing.length > 0}>
+            <summary className="small"><b>Điểm chưa có tọa độ ({geo.missing.length})</b>{coords.rows.length > 0 && ` · tọa độ tự nhập (${coords.rows.length})`}</summary>
+            {geo.missing.length > 0 && (
+              <table className="t" style={{ marginTop: 8 }}>
+                <thead><tr><th>Nơi đi / nơi đến</th><th>Lô</th><th>Cách xử lý</th></tr></thead>
+                <tbody>
+                  {geo.missing.map((m) => (
+                    <tr key={m.code ?? m.text}>
+                      <td className="small">{m.text}</td>
+                      <td className="small">{m.shipments.slice(0, 5).join(", ")}{m.shipments.length > 5 && ` … (+${m.shipments.length - 5})`}</td>
+                      <td className="small">
+                        {m.code ? (
+                          <form action={savePlaceCoord} className="inline" style={{ alignItems: "center", flexWrap: "wrap" }}>
+                            <input type="hidden" name="code" value={m.code} />
+                            <input name="lat" placeholder="Vĩ độ (VD 10.76)" inputMode="decimal" required style={{ width: 130 }} />
+                            <input name="lon" placeholder="Kinh độ (VD 106.79)" inputMode="decimal" required style={{ width: 140 }} />
+                            <button className="btn ghost sm" type="submit">Lưu tọa độ {m.code}</button>
+                          </form>
+                        ) : (
+                          <span className="muted">Thiếu mã: sửa lô, ghi thêm mã trong ngoặc, ví dụ “Cát Lái (VNCLI)”.</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {coords.rows.length > 0 && (
+              <div className="small" style={{ marginTop: 8 }}>
+                Tọa độ tự nhập:{" "}
+                {coords.rows.map((r) => (
+                  <form key={r.code} action={deletePlaceCoord} style={{ display: "inline-flex", alignItems: "center", gap: 4, marginRight: 12 }}>
+                    <input type="hidden" name="code" value={r.code} />
+                    <span>{r.code} ({r.lat}, {r.lon})</span>
+                    <button className="btn ghost sm" type="submit" title={`Xóa tọa độ ${r.code}`}>×</button>
+                  </form>
+                ))}
+              </div>
+            )}
+            <p className="small muted" style={{ marginBottom: 0 }}>Tra tọa độ: mở Google Maps, nhấp chuột phải vào cảng/sân bay, chọn dòng số đầu tiên để chép “vĩ độ, kinh độ”.</p>
+          </details>
+        )}
       </div>
 
       <div className="grid g2" style={{ marginTop: 16 }}>

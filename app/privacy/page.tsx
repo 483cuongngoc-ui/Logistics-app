@@ -22,7 +22,7 @@ export default function PrivacyPage() {
         <p>Dữ liệu chỉ dùng để nhận diện bạn khi đăng nhập và hiển thị, tính toán, xuất báo cáo cho chính các lô hàng của bạn. Mỗi tài khoản chỉ xem được dữ liệu của mình.</p>
 
         <h2>3. Chia sẻ dữ liệu</h2>
-        <p>Chúng tôi không bán, không cho thuê và không chia sẻ dữ liệu của bạn cho bên thứ ba vì mục đích quảng cáo. Dữ liệu được lưu trữ và xử lý qua các nhà cung cấp hạ tầng: Vercel (máy chủ web) và Neon (cơ sở dữ liệu PostgreSQL). Google chỉ dùng để xác thực đăng nhập.</p>
+        <p>Chúng tôi không bán, không cho thuê và không chia sẻ dữ liệu của bạn cho bên thứ ba vì mục đích quảng cáo. Dữ liệu được lưu trữ và xử lý qua các nhà cung cấp hạ tầng: Vercel (máy chủ web) và Neon (cơ sở dữ liệu PostgreSQL). Google chỉ dùng để xác thực đăng nhập và gửi email nhắc (nếu bạn bật). Bản đồ tuyến tải hình nền bản đồ từ máy chủ OpenStreetMap; khi đó trình duyệt của bạn gửi tới OpenStreetMap địa chỉ IP và vùng bản đồ đang xem, không gửi dữ liệu lô hàng.</p>
 
         <h2>4. Sử dụng dữ liệu từ Google</h2>
         <p>Web chỉ yêu cầu các quyền cơ bản <i>openid</i>, <i>email</i> và <i>profile</i>. Việc sử dụng thông tin nhận từ Google API tuân thủ Google API Services User Data Policy, bao gồm các yêu cầu về Limited Use.</p>

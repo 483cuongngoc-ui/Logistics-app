@@ -12,6 +12,8 @@ import { docExpiry, docExpiryText } from "@/lib/docexpiry";
 import { readStepDates } from "@/lib/steps";
 import { freeTimeOf } from "@/lib/demdet";
 import { getSettings } from "@/lib/settings";
+import RouteMap from "@/components/RouteMap";
+import { customCoords, mapData } from "@/lib/maproutes";
 
 export default async function ShipmentPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -28,6 +30,7 @@ export default async function ShipmentPage({ params }: { params: Promise<{ id: s
   const dates = readStepDates(s.stepDates);
   const opt = await getSettings(email);
   const ft = freeTimeOf(s, opt);
+  const geo = mapData([{ ...s, done: p.done >= p.total }], (await customCoords(email)).map);
   let arrival: { text: string; cls: string } | null = null;
   if (s.actualArrival && s.eta) {
     const late = daysBetween(s.eta, s.actualArrival);
@@ -150,6 +153,18 @@ export default async function ShipmentPage({ params }: { params: Promise<{ id: s
               <dt>Container / trọng lượng</dt><dd>{s.equipment || "—"}</dd>
               <dt>Ghi chú</dt><dd style={{ whiteSpace: "pre-wrap" }}>{s.notes || "—"}</dd>
             </dl>
+          </div>
+
+          <div className="card">
+            <h2>Tuyến vận chuyển</h2>
+            {geo.items.length > 0 ? (
+              <RouteMap items={geo.items} height={260} filters={false} />
+            ) : (
+              <p className="small muted" style={{ margin: 0 }}>
+                Chưa vẽ được bản đồ: chưa xác định được tọa độ của {geo.missing.map((m) => m.text).join(", ") || "nơi đi / nơi đến"}.
+                Hãy ghi mã cảng hoặc sân bay trong ngoặc, ví dụ “Cát Lái (VNCLI)”, “Nội Bài (HAN)”, hoặc nhập tọa độ ở thẻ <Link href="/dashboard#bando">Bản đồ tuyến</Link> trên Dashboard.
+              </p>
+            )}
           </div>
         </div>
       </div>

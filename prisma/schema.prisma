@@ -75,3 +75,14 @@ model TwoFactor {
   lockedUntil   DateTime?
   updatedAt     DateTime  @updatedAt
 }
+
+// Tọa độ cảng / sân bay người dùng tự nhập (khi mã chưa có trong danh sách sẵn của web)
+model PlaceCoord {
+  userEmail String
+  code      String
+  lat       Float
+  lon       Float
+  updatedAt DateTime @updatedAt
+
+  @@id([userEmail, code])
+}
