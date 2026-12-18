@@ -13,6 +13,7 @@ import { saveSettings, sendTestAlert, saveDocWarn } from "../shipments/actions";
 import { docExpiryStatus, docExpiryText } from "@/lib/docexpiry";
 import RouteMap from "@/components/RouteMap";
 import { customCoords, mapData } from "@/lib/maproutes";
+const f1 = (n: number) => n.toLocaleString("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 import { savePlaceCoord, deletePlaceCoord } from "../shipments/actions";
 import { duePayments, outstanding, sumText, money, KIND_LABEL } from "@/lib/payments";
 
@@ -27,7 +28,7 @@ function CostTable({ rows }: { rows: GroupRow[] }) {
             <td className="small">{g.label}</td>
             <td className="small">{g.count}</td>
             <td className="small num">{usd(g.cost)}</td>
-            <td className="small num"><span className={`badge ${g.ratio > 10 ? "warn" : ""}`}>{g.ratio.toFixed(1)}%</span></td>
+            <td className="small num"><span className={`badge ${g.ratio > 10 ? "warn" : ""}`}>{f1(g.ratio)}%</span></td>
           </tr>
         ))}
       </tbody>
@@ -147,8 +148,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       <div className="grid g4">
         <div className="card kpi"><div className="l">Tổng số lô hàng</div><div className="v">{list.length}</div><div className="small muted">{done} hoàn tất · {list.length - done} đang xử lý</div></div>
         <div className="card kpi"><div className="l">Tỷ lệ giao đúng hạn (OTD)</div><div className="v">{arrived.length ? Math.round((onTime / arrived.length) * 100) + "%" : "—"}</div><div className="small muted">{onTime}/{arrived.length} lô đã đến có ETA</div></div>
-        <div className="card kpi"><div className="l">Lead time trung bình</div><div className="v">{leads.length ? avg(leads).toFixed(1) + " ngày" : "—"}</div><div className="small muted">Biển {leadSea.length ? avg(leadSea).toFixed(1) : "—"} · Không {leadAir.length ? avg(leadAir).toFixed(1) : "—"} ngày</div></div>
-        <div className="card kpi"><div className="l">Chi phí logistics / giá trị hàng</div><div className="v">{totalVal ? ((totalLog / totalVal) * 100).toFixed(1) + "%" : "—"}</div><div className="small muted">{usd(totalLog)} / {usd(totalVal)}</div></div>
+        <div className="card kpi"><div className="l">Lead time trung bình</div><div className="v">{leads.length ? f1(avg(leads)) + " ngày" : "—"}</div><div className="small muted">Biển {leadSea.length ? f1(avg(leadSea)) : "—"} · Không {leadAir.length ? f1(avg(leadAir)) : "—"} ngày</div></div>
+        <div className="card kpi"><div className="l">Chi phí logistics / giá trị hàng</div><div className="v">{totalVal ? f1((totalLog / totalVal) * 100) + "%" : "—"}</div><div className="small muted">{usd(totalLog)} / {usd(totalVal)}</div></div>
       </div>
 
       <div className="card" id="bando" style={{ marginTop: 16 }}>
@@ -255,8 +256,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         )}
         {(releaseDays.length > 0 || cycleDays.length > 0) && (
           <p className="small" style={{ marginTop: 8 }}>
-            Thời gian giải phóng hàng TB (từ ngày đến tới khi thông quan, lấy hàng): <b>{releaseDays.length ? (releaseDays.reduce((a, b) => a + b, 0) / releaseDays.length).toFixed(1) + " ngày" : "—"}</b> ({releaseDays.length} lô)
-            {" · "}Tổng thời gian dùng free time TB: <b>{cycleDays.length ? (cycleDays.reduce((a, b) => a + b, 0) / cycleDays.length).toFixed(1) + " ngày" : "—"}</b> ({cycleDays.length} lô đã xong)
+            Thời gian giải phóng hàng TB (từ ngày đến tới khi thông quan, lấy hàng): <b>{releaseDays.length ? f1(avg(releaseDays)) + " ngày" : "—"}</b> ({releaseDays.length} lô)
+            {" · "}Tổng thời gian dùng free time TB: <b>{cycleDays.length ? f1(avg(cycleDays)) + " ngày" : "—"}</b> ({cycleDays.length} lô đã xong)
             {overrun.length > 0 && <>{" · "}<span className="badge bad">{overrun.length} lô đã vượt free time</span></>}
           </p>
         )}
