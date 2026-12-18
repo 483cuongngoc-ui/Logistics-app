@@ -35,6 +35,10 @@
   "overrides": {
     "next-auth": {
       "nodemailer": "$nodemailer"
-    }
+    },
+    "postcss": "^8.5.35",
+    "effect": "^3.22.6",
+    "deepmerge-ts": "^8.0.2",
+    "unzipper": "^0.12.5"
   }
 }
