@@ -123,3 +123,5 @@ th .sortlink:hover{color:var(--primary)}
 ul.files { list-style: none; padding: 0; margin: 0; }
 ul.files li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line, #e5e7eb); flex-wrap: wrap; }
 ul.files li > a:first-child { flex: 1 1 220px; word-break: break-word; }
+.ok-t { color: #067647; display: block; margin-top: 4px; }
+.bad-t { color: #b42318; display: block; margin-top: 4px; }
