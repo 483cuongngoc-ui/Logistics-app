@@ -214,3 +214,5 @@ mark{background:#fde68a;color:inherit;padding:0 1px;border-radius:2px}
 [id]{scroll-margin-top:130px}
 .paper-scroll{overflow-x:auto;max-width:100%}
 @media print{.paper-scroll{overflow:visible}}
+.fx-result{margin:14px 0 2px;padding:12px 14px;border-radius:10px;background:#eef3f9;display:flex;flex-wrap:wrap;gap:6px;align-items:baseline}
+.fx-result b{font-size:24px;color:var(--primary);word-break:break-all}
