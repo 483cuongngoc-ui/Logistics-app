@@ -6,6 +6,7 @@
 import { createECDH, hkdfSync } from "node:crypto";
 import webpush from "web-push";
 import { prisma } from "./db";
+import { SITE_URL } from "./site";
 
 let keys: { publicKey: string; privateKey: string } | null | undefined;
 
@@ -31,10 +32,19 @@ export const pushReady = () => vapidKeys() != null;
 
 export interface PushMsg { title: string; body: string; url: string; tag?: string }
 
+// Apple (web.push.apple.com) từ chối JWT có "sub" không hợp lệ (403 BadJwtToken): dùng địa chỉ https của web.
+const subject = () => process.env.VAPID_SUBJECT || (SITE_URL.startsWith("https://") ? SITE_URL : "mailto:admin@logistics-hub.app");
+
 /** Gửi tới mọi thiết bị của một người; tự xóa đăng ký đã hết hiệu lực. Trả về số thiết bị nhận thành công. */
 export async function sendPush(email: string, msg: PushMsg) {
+  return (await sendPushDetail(email, msg)).ok;
+}
+
+/** Như sendPush, kèm số thiết bị đã đăng ký và lỗi của từng thiết bị (để hiện khi bấm Gửi thử). */
+export async function sendPushDetail(email: string, msg: PushMsg) {
   const k = vapidKeys();
-  if (!k) return 0;
+  const errors: string[] = [];
+  if (!k) return { ok: 0, devices: 0, errors: ["no-vapid"] };
   const subs = await prisma.pushSub.findMany({ where: { userEmail: email } });
   let ok = 0;
   for (const s of subs) {
@@ -42,14 +52,21 @@ export async function sendPush(email: string, msg: PushMsg) {
       await webpush.sendNotification(
         { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
         JSON.stringify(msg),
-        { vapidDetails: { subject: process.env.VAPID_SUBJECT || "mailto:noreply@example.com", publicKey: k.publicKey, privateKey: k.privateKey }, TTL: 86400, urgency: "normal" },
+        { vapidDetails: { subject: subject(), publicKey: k.publicKey, privateKey: k.privateKey }, TTL: 86400, urgency: "normal" },
       );
       ok++;
     } catch (e) {
-      const code = (e as { statusCode?: number }).statusCode;
-      if (code === 404 || code === 410) await prisma.pushSub.deleteMany({ where: { endpoint: s.endpoint } });
-      else console.error("push failed", code ?? (e instanceof Error ? e.message : e));
+      const err = e as { statusCode?: number; body?: string; message?: string };
+      const host = (() => { try { return new URL(s.endpoint).host; } catch { return "?"; } })();
+      if (err.statusCode === 404 || err.statusCode === 410) {
+        await prisma.pushSub.deleteMany({ where: { endpoint: s.endpoint } });
+        errors.push(`${host}: ${err.statusCode} (expired, removed)`);
+      } else {
+        const why = `${host}: ${err.statusCode ?? ""} ${(err.body || err.message || "").toString().slice(0, 120)}`.trim();
+        errors.push(why);
+        console.error("push failed", why);
+      }
     }
   }
-  return ok;
+  return { ok, devices: subs.length, errors };
 }

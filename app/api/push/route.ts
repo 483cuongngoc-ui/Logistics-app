@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
 import { apiEmail } from "@/lib/session";
-import { sendPush, vapidKeys } from "@/lib/push";
+import { sendPushDetail, vapidKeys } from "@/lib/push";
 
 export const dynamic = "force-dynamic";
 
@@ -37,6 +37,6 @@ export async function PUT(req: Request) {
   const email = await apiEmail();
   if (!email) return new Response("Unauthorized", { status: 401 });
   const en = new URL(req.url).searchParams.get("lang") === "en";
-  const n = await sendPush(email, { title: "Logistics Hub", body: en ? "Test notification: push alerts are working ✓" : "Thông báo thử: đã nhận được thông báo đẩy ✓", url: "/settings#push", tag: "test" });
-  return Response.json({ sent: n });
+  const r = await sendPushDetail(email, { title: "Logistics Hub", body: en ? "Test notification: push alerts are working ✓" : "Thông báo thử: đã nhận được thông báo đẩy ✓", url: "/settings#push", tag: "test" });
+  return Response.json({ sent: r.ok, devices: r.devices, errors: r.errors });
 }

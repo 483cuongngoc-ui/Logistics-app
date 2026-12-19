@@ -17,16 +17,24 @@ export default function PushToggle() {
       if (Notification.permission === "denied") return setState("denied");
       const reg = await navigator.serviceWorker.register("/sw.js");
       const sub = await reg.pushManager.getSubscription();
+      if (sub) {
+        // Đồng bộ lại với máy chủ (đăng ký cũ có thể đã bị xóa hoặc khóa VAPID đã đổi).
+        const { publicKey } = await (await fetch("/api/push")).json().catch(() => ({}));
+        const cur = sub.options?.applicationServerKey ? new Uint8Array(sub.options.applicationServerKey) : null;
+        if (publicKey && cur && cur.join() !== b64(publicKey).join()) { await sub.unsubscribe(); return setState("off"); }
+        await fetch("/api/push", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sub) }).catch(() => {});
+      }
       setState(sub ? "on" : "off");
     })().catch(() => setState("unsupported"));
   }, []);
   async function enable() {
     setMsg("");
     try {
-      const { publicKey } = await (await fetch("/api/push")).json();
-      if (!publicKey) return setMsg(L("Máy chủ chưa sẵn sàng gửi thông báo.", "The server cannot send notifications yet."));
+      // iPhone chỉ hiện hộp hỏi quyền nếu gọi ngay trong lúc bấm nút, nên xin quyền trước khi gọi mạng.
       const perm = await Notification.requestPermission();
       if (perm !== "granted") return setState(perm === "denied" ? "denied" : "off");
+      const { publicKey } = await (await fetch("/api/push")).json();
+      if (!publicKey) return setMsg(L("Máy chủ chưa sẵn sàng gửi thông báo.", "The server cannot send notifications yet."));
       const reg = await navigator.serviceWorker.register("/sw.js");
       await navigator.serviceWorker.ready;
       const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(publicKey) });
@@ -46,8 +54,12 @@ export default function PushToggle() {
     setMsg(L("Đã tắt thông báo trên thiết bị này.", "Notifications turned off on this device."));
   }
   async function test() {
-    const r = await (await fetch(`/api/push?lang=${lang}`, { method: "PUT" })).json();
-    setMsg(r.sent ? L("Đã gửi thông báo thử. Nếu không thấy, kiểm tra Cài đặt iPhone → Thông báo → Logistics Hub.", "Test sent. If you don't see it, check iPhone Settings → Notifications → Logistics Hub.") : L("Chưa có thiết bị nào nhận.", "No device received it."));
+    setMsg(L("Đang gửi…", "Sending…"));
+    const r = (await (await fetch(`/api/push?lang=${lang}`, { method: "PUT" })).json()) as { sent: number; devices?: number; errors?: string[] };
+    const err = r.errors?.length ? " " + L("Lỗi: ", "Error: ") + r.errors.join("; ") : "";
+    if (r.sent) setMsg(L(`Đã gửi tới ${r.sent} thiết bị. Nếu không thấy, kiểm tra Cài đặt iPhone → Thông báo → Logistics Hub (bật Cho phép thông báo, Kiểu: Biểu ngữ) và tắt chế độ Tập trung/Không làm phiền.`, `Sent to ${r.sent} device(s). If you don't see it, check iPhone Settings → Notifications → Logistics Hub (Allow, Banners) and turn off Focus/Do Not Disturb.`) + err);
+    else if (!r.devices) setMsg(L("Máy chủ chưa có thiết bị nào đăng ký. Bấm Tắt rồi Bật thông báo lại.", "No device is registered on the server. Turn notifications off and on again."));
+    else setMsg(L("Gửi không thành công.", "Sending failed.") + err + " " + L("Bấm Tắt rồi Bật lại; nếu vẫn lỗi, chụp màn hình dòng này gửi lại.", "Turn off and on again; if it still fails, send a screenshot of this line."));
   }
   return (
     <div>

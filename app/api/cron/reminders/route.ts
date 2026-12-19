@@ -27,7 +27,7 @@ export async function GET(req: Request) {
   // Người có thiết bị nhưng chưa từng lưu cài đặt: vẫn nhận thông báo đẩy
   const known = new Set(users.map((u) => u.email));
   const extra = pushUsers.filter((e) => !known.has(e)).map((email) => ({ email, emailAlerts: false, pushAlerts: true, lastAlertAt: null as Date | null, lastPushAt: null as Date | null }));
-  const result = { users: users.length + extra.length, sent: 0, pushed: 0, skipped: 0, failed: 0 };
+  const result = { users: users.length + extra.length, pushUsers: pushUsers.length, sent: 0, pushed: 0, skipped: 0, nothingDue: 0, failed: 0 };
 
   for (const u of [...users, ...extra]) {
     const wantMail = mailOk && u.emailAlerts && !(u.lastAlertAt && u.lastAlertAt >= dayStart);
@@ -35,7 +35,7 @@ export async function GET(req: Request) {
     if (!wantMail && !wantPush) { result.skipped++; continue; }
     try {
       const alert = await buildAlert(u.email, today);
-      if (!alert) { result.skipped++; continue; }
+      if (!alert) { result.nothingDue++; continue; }
       if (wantMail) {
         await sendMail(u.email, alert);
         await prisma.userSetting.update({ where: { email: u.email }, data: { lastAlertAt: today } });
