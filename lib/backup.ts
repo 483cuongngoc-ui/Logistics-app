@@ -27,7 +27,7 @@ export async function fileParts(email: string) {
 
 /** Toàn bộ dữ liệu của người dùng (trừ nội dung file) dạng JSON. */
 export async function backupData(email: string) {
-  const [settings, hsCodes, placeCoords, shipments] = await Promise.all([
+  const [settings, hsCodes, placeCoords, shipments, contacts, quotes] = await Promise.all([
     prisma.userSetting.findUnique({ where: { email }, select: { freeSea: true, freeAir: true, warnDays: true, docWarnDays: true, emailAlerts: true, lang: true } }),
     prisma.hsCode.findMany({ where: { userEmail: email }, select: { code: true, description: true, dutyRate: true, vatRate: true, note: true }, orderBy: { code: "asc" } }),
     prisma.placeCoord.findMany({ where: { userEmail: email }, select: { code: true, lat: true, lon: true } }),
@@ -43,15 +43,20 @@ export async function backupData(email: string) {
         attachments: { select: { id: true, name: true, mime: true, size: true, createdAt: true } },
       },
     }),
+    prisma.contact.findMany({ where: { userEmail: email }, orderBy: { createdAt: "asc" }, select: { id: true, kind: true, name: true, address: true, country: true, taxId: true, contactName: true, phone: true, email: true, note: true } }),
+    prisma.quote.findMany({ where: { userEmail: email }, orderBy: { createdAt: "asc" }, include: { shipment: { select: { code: true } } } }),
   ]);
   return {
     format: BACKUP_FORMAT,
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
     account: email,
     settings,
     hsCodes,
     placeCoords,
+    // "ref" là mã nội bộ để nối lô hàng (shipperId/consigneeId) với đối tác khi khôi phục
+    contacts: contacts.map(({ id, ...c }) => ({ ref: id, ...c })),
+    quotes: quotes.map(({ id: _i, userEmail: _u, shipmentId: _s, shipment, ...q }) => ({ ...q, shipmentCode: shipment?.code ?? null })),
     shipments: shipments.map(({ id: _id, userEmail: _u, shareToken: _t, attachments, ...s }) => ({
       ...s,
       attachments: attachments.map((a) => ({ name: a.name, mime: a.mime, size: a.size, createdAt: a.createdAt, file: filePath(s.code, a.id, a.name) })),

@@ -167,6 +167,13 @@ export async function duplicateShipment(id: string) {
       vatRate: s.vatRate,
       exchangeRate: s.exchangeRate,
       notes: s.notes,
+      paymentTerm: s.paymentTerm,
+      shipperId: s.userEmail === email ? s.shipperId : null,
+      consigneeId: s.userEmail === email ? s.consigneeId : null,
+      packages: s.packages ?? [],
+      budget: s.budget ?? [],
+      // Giữ thông tin cố định (notify, ký mã hiệu, loại tiền); bỏ số/ngày hóa đơn của chuyến cũ
+      docInfo: { ...((s.docInfo && typeof s.docInfo === "object" ? s.docInfo : {}) as Record<string, unknown>), invoiceNo: "", invoiceDate: "" },
       documents: { create: s.documents.map((d, i) => ({ name: d.name, sortOrder: i })) },
     },
   });

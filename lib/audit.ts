@@ -35,6 +35,12 @@ const A: Record<string, [string, string]> = {
   link_on: ["Bật link theo dõi cho khách", "Enabled customer tracking link"],
   link_off: ["Tắt link theo dõi cho khách", "Disabled customer tracking link"],
   restore: ["Khôi phục từ bản sao lưu", "Restored from backup"],
+  parties: ["Sửa bên liên quan / thông tin chứng từ", "Edited parties / document details"],
+  packages: ["Cập nhật dòng hàng", "Updated cargo lines"],
+  containers: ["Cập nhật container", "Updated containers"],
+  budget: ["Cập nhật dự toán lãi/lỗ", "Updated P&L budget"],
+  lc: ["Cập nhật thông tin L/C", "Updated L/C details"],
+  quote_chosen: ["Tạo từ báo giá", "Created from quote"],
 };
 
 export const auditLabel = (action: string, lang: Lang) => {

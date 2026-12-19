@@ -1,6 +1,7 @@
 import Calculator from "./Calculator";
 import AirCalculator from "./AirCalculator";
 import LclCalculator from "./LclCalculator";
+import LoadCalculator from "./LoadCalculator";
 import EtaEstimator, { type EtaInit } from "./EtaEstimator";
 import { getL } from "@/lib/i18n-server";
 import { requireEmail } from "@/lib/session";
@@ -32,8 +33,8 @@ export default async function CalculatorPage({ searchParams }: { searchParams: P
       <div className="page-head">
         <div>
           <h1>{L("Công cụ tính toán", "Calculators")}</h1>
-          <p className="muted">{L("Thuế nhập khẩu, cước hàng không, cước đường biển hàng lẻ (LCL) và ước tính thời gian giao hàng. Số mặc định là số liệu giả định.", "Import duty, air freight, sea LCL freight and delivery time estimate. Default figures are assumptions.")}</p>
-          <p className="small"><a href="#thue">{L("Thuế", "Duty")}</a> · <a href="#cuoc-air">{L("Cước hàng không", "Air freight")}</a> · <a href="#cuoc-lcl">LCL</a> · <a href="#eta">{L("Thời gian giao hàng", "Delivery time")}</a></p>
+          <p className="muted">{L("Thuế nhập khẩu, cước hàng không, cước đường biển hàng lẻ (LCL) ước tính thời gian giao hàng và xếp hàng vào container. Số mặc định là số liệu giả định.", "Import duty, air freight, sea LCL freight delivery time estimate and container loading. Default figures are assumptions.")}</p>
+          <p className="small"><a href="#thue">{L("Thuế", "Duty")}</a> · <a href="#cuoc-air">{L("Cước hàng không", "Air freight")}</a> · <a href="#cuoc-lcl">LCL</a> · <a href="#eta">{L("Thời gian giao hàng", "Delivery time")}</a> · <a href="#xephang">{L("Xếp hàng vào container", "Container loading")}</a></p>
         </div>
       </div>
       <h2 id="thue">{L("1. Tính thuế nhập khẩu", "1. Import duty and VAT")}</h2>
@@ -44,6 +45,8 @@ export default async function CalculatorPage({ searchParams }: { searchParams: P
       <LclCalculator />
       <h2 id="eta" style={{ marginTop: 32 }}>{L("4. Ước tính thời gian giao hàng (có trừ hao)", "4. Delivery time estimate (with buffer)")}</h2>
       <EtaEstimator key={JSON.stringify(init)} history={history} init={init} hasSample={rows.some((r) => r.isSample)} />
+      <h2 id="xephang" style={{ marginTop: 32 }}>{L("5. Xếp hàng vào container (bao nhiêu thùng vừa 20'/40'/40HC)", "5. Container loading (cartons per 20'/40'/40HC)")}</h2>
+      <LoadCalculator />
     </>
   );
 }

@@ -28,6 +28,7 @@ import { auditLabel } from "@/lib/audit";
 import { getL } from "@/lib/i18n-server";
 import { num } from "@/lib/i18n";
 import { carrierLinks, siteOrigin } from "@/lib/tracking";
+import Extras from "./Extras";
 
 type SP = { file?: string; share?: string; log?: string };
 
@@ -116,6 +117,10 @@ export default async function ShipmentPage({ params, searchParams }: { params: P
         </div>
       </div>
 
+      <nav className="jump" aria-label={L("Đi tới mục", "Jump to section")}>
+        {[["quytrinh", L("Quy trình", "Process")], ["chungtu", L("In chứng từ", "Documents")], ["donghang", L("Dòng hàng", "Cargo")], ["thanhtoan", L("Thanh toán / L/C", "Payment / L/C")], ["laiLo", L("Lãi/lỗ", "P&L")], ["congno", L("Công nợ", "Payments")], ["hanhtrinh", L("Hành trình", "Tracking")], ["tep", L("File", "Files")], ["nhatky", L("Nhật ký", "History")]].map(([id, t]) => <a key={id} href={`#${id}`}>{t}</a>)}
+      </nav>
+
       <div className="grid g4" style={{ marginBottom: 16 }}>
         <div className="card kpi"><div className="l">{L("Tiến độ", "Progress")}</div><div className="v">{p.pct}%</div><div className="small muted">{p.label} · {p.done}/{p.total} {L("bước", "steps")}</div></div>
         <div className="card kpi"><div className="l">{L("Chứng từ đã có", "Documents received")}</div><div className="v">{got}/{s.documents.length}</div></div>
@@ -124,7 +129,7 @@ export default async function ShipmentPage({ params, searchParams }: { params: P
       </div>
 
       <div className="grid g2">
-        <div className="card">
+        <div className="card" id="quytrinh">
           <h2>{L(`Quy trình ${dirLabel(s.direction).toLowerCase()} – ${modeLabel(s.mode).toLowerCase()}`, `${dirLabel(s.direction, lang)} process – ${modeLabel(s.mode, lang).toLowerCase()}`)}</h2>
           {canEdit && <p className="small muted">{L("Bấm vào một bước để đánh dấu hoàn thành; ngày hoàn thành tự ghi là hôm nay và sửa được ngay bên dưới bước.", "Click a step to mark it done; today's date is recorded and can be changed below the step.")}</p>}
           <ol className="steps">
@@ -383,6 +388,8 @@ export default async function ShipmentPage({ params, searchParams }: { params: P
           </table>
         )}
       </div>
+
+      <Extras s={s} owner={owner} canEdit={canEdit} lang={lang} />
 
       <div className="card" style={{ marginTop: 16 }} id="congno">
         <h2>{L("Công nợ & thanh toán", "Payables & receivables")}</h2>

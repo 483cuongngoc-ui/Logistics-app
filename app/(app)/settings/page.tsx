@@ -8,6 +8,7 @@ import { getL } from "@/lib/i18n-server";
 import { num } from "@/lib/i18n";
 import LangSwitch from "@/components/LangSwitch";
 import TwoFactorPanel from "./TwoFactorPanel";
+import PushToggle from "@/components/PushToggle";
 import { restoreBackup } from "./backup-actions";
 
 export async function generateMetadata() {
@@ -71,6 +72,13 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           enabledAt={tf?.enabledAt ? fmtDate(tf.enabledAt) : undefined}
           remaining={tf?.recoveryCodes.length}
         />
+      </div>
+
+      <div className="card" id="push">
+        <h2 style={{ marginTop: 0 }}>{L("Thông báo đẩy trên điện thoại", "Push notifications")}</h2>
+        <p className="small muted">{L("Mỗi sáng nhận thông báo khi có lô sắp hết free time, chứng từ sắp hết hạn hoặc khoản thanh toán đến hạn, ngay trên màn hình khóa. Bật riêng trên từng thiết bị.", "Every morning get a notification on your lock screen when free time is ending, a document is expiring or a payment is due. Enable on each device.")}</p>
+        <PushToggle />
+        <p className="small muted" style={{ marginTop: 8 }}>{L("Muốn xem các mốc trong lịch iPhone/Google? Vào ", "Want the dates in your iPhone/Google calendar? Go to ")}<a href="/calendar#ics">{L("Lịch", "Calendar")}</a>.</p>
       </div>
 
       <div className="card" id="saoluu">

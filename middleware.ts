@@ -1,6 +1,6 @@
 import { auth } from "@/auth";
 
-const PROTECTED = ["/dashboard", "/shipments", "/calculator", "/settings", "/verify-2fa", "/reports", "/hs"];
+const PROTECTED = ["/dashboard", "/shipments", "/calculator", "/settings", "/verify-2fa", "/reports", "/hs", "/contacts", "/quotes", "/calendar", "/search"];
 
 export default auth((req) => {
   // Trên bản production của Vercel, mỗi lần deploy còn có thêm địa chỉ riêng

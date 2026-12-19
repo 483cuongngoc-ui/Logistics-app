@@ -5,6 +5,8 @@ import { fmtDate, usd } from "@/lib/format";
 import { kindLabel, methodLabel, money } from "@/lib/payments";
 import { getL } from "@/lib/i18n-server";
 import { num } from "@/lib/i18n";
+import { prisma } from "@/lib/db";
+import { pnl, readBudget } from "@/lib/pnl";
 
 export async function generateMetadata() {
   const { L } = await getL();
@@ -21,6 +23,12 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     v == null ? <span className="small muted">{L("chưa có tháng trước", "no previous month")}</span> : <span className={`small ${v > 0 ? "bad-t" : "ok-t"}`}>{v >= 0 ? "▲" : "▼"} {vi(Math.abs(v), 1)}% {L("so với tháng trước", "vs last month")}</span>;
   const rep = await monthlyReport(email, m, lang);
   const { kpi, range } = rep;
+  const pnlRows = (await prisma.shipment.findMany({
+    where: { userEmail: email, etd: { gte: range.from, lt: range.to } },
+    select: { id: true, code: true, budget: true, exchangeRate: true, payments: { select: { kind: true, amount: true, currency: true } } },
+    orderBy: { etd: "asc" },
+  })).map((x) => ({ ...x, p: pnl(readBudget(x.budget), x.payments, x.exchangeRate) })).filter((x) => x.p.hasData);
+  const pnlTotal = pnlRows.reduce((a, x) => ({ estP: a.estP + x.p.estProfit, actRev: a.actRev + x.p.actRev.usd, actCost: a.actCost + x.p.actCost.usd, actP: a.actP + x.p.actProfit }), { estP: 0, actRev: 0, actCost: 0, actP: 0 });
   const q = `?m=${range.key}`;
   return (
     <>
@@ -92,6 +100,23 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             </table>
           </div>
         </>
+      )}
+
+      {pnlRows.length > 0 && (
+        <div className="card" style={{ marginTop: 16, overflowX: "auto" }}>
+          <h2>{L("Lãi/lỗ theo lô", "P&L by shipment")}</h2>
+          <p className="small muted" style={{ marginTop: 0 }}>{L("Thực tế từ công nợ (phải thu − phải trả), quy đổi USD; ngoại tệ khác chưa tính.", "Actuals from payments (receivable − payable) in USD; other currencies excluded.")}</p>
+          <table className="t">
+            <thead><tr><th>{L("Lô", "Shipment")}</th><th className="num">{L("Lãi dự toán", "Budget profit")}</th><th className="num">{L("Doanh thu", "Revenue")}</th><th className="num">{L("Chi phí", "Cost")}</th><th className="num">{L("Lãi thực tế", "Actual profit")}</th><th className="num">{L("Biên", "Margin")}</th></tr></thead>
+            <tbody>
+              {pnlRows.map((x) => (
+                <tr key={x.id}><td><Link href={`/shipments/${x.id}#laiLo`}>{x.code}</Link></td><td className="num">{usdL(Math.round(x.p.estProfit * 100) / 100)}</td><td className="num">{usdL(Math.round(x.p.actRev.usd * 100) / 100)}</td><td className="num">{usdL(Math.round(x.p.actCost.usd * 100) / 100)}</td>
+                  <td className="num"><span className={`badge ${x.p.actProfit < 0 ? "bad" : "ok"}`}>{usdL(Math.round(x.p.actProfit * 100) / 100)}</span></td><td className="num">{x.p.actMargin == null ? "—" : vi(x.p.actMargin, 1) + "%"}</td></tr>
+              ))}
+              <tr className="total"><td>{L("Tổng", "Total")}</td><td className="num">{usdL(Math.round(pnlTotal.estP * 100) / 100)}</td><td className="num">{usdL(Math.round(pnlTotal.actRev * 100) / 100)}</td><td className="num">{usdL(Math.round(pnlTotal.actCost * 100) / 100)}</td><td className="num">{usdL(Math.round(pnlTotal.actP * 100) / 100)}</td><td className="num">{pnlTotal.actRev ? vi((pnlTotal.actP / pnlTotal.actRev) * 100, 1) + "%" : "—"}</td></tr>
+            </tbody>
+          </table>
+        </div>
       )}
 
       <div className="card" style={{ marginTop: 16, overflowX: "auto" }}>

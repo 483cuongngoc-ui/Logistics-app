@@ -8,59 +8,71 @@ datasource db {
 }
 
 model Shipment {
-  id             String     @id @default(cuid())
+  id             String          @id @default(cuid())
   userEmail      String
   code           String
-  direction      String     // IMPORT | EXPORT
-  mode           String     // SEA | AIR
-  incoterm       String     @default("FOB")
-  origin         String     @default("")
-  destination    String     @default("")
-  partner        String     @default("")
-  cargo          String     @default("")
-  hsCode         String     @default("")
-  equipment      String     @default("") // vd: 2x40HC, 350 kg
-  carrier        String     @default("") // hãng tàu / hãng bay
-  voyage         String     @default("") // tên tàu – số chuyến, hoặc số hiệu chuyến bay
-  blNo           String     @default("") // số B/L hoặc AWB (MAWB/HAWB)
-  bookingNo      String     @default("")
-  containerNos   String     @default("") // số container, cách nhau dấu phẩy
+  direction      String // IMPORT | EXPORT
+  mode           String // SEA | AIR
+  incoterm       String          @default("FOB")
+  origin         String          @default("")
+  destination    String          @default("")
+  partner        String          @default("")
+  cargo          String          @default("")
+  hsCode         String          @default("")
+  equipment      String          @default("") // vd: 2x40HC, 350 kg
+  carrier        String          @default("") // hãng tàu / hãng bay
+  voyage         String          @default("") // tên tàu – số chuyến, hoặc số hiệu chuyến bay
+  blNo           String          @default("") // số B/L hoặc AWB (MAWB/HAWB)
+  bookingNo      String          @default("")
+  containerNos   String          @default("") // số container, cách nhau dấu phẩy
   etd            DateTime?
   eta            DateTime?
   actualArrival  DateTime?
-  invoiceValue   Float      @default(0) // USD
-  freight        Float      @default(0) // USD
-  insurance      Float      @default(0) // USD
-  otherCosts     Float      @default(0) // USD: local charges, trucking...
-  dutyRate       Float      @default(0) // %
-  vatRate        Float      @default(10) // %
-  exchangeRate   Float      @default(0) // VND / USD
-  notes          String     @default("")
-  completedSteps Int[]      @default([])
-  stepDates      Json       @default("{}") // { "13": "2026-12-20" }: ngày hoàn thành từng bước
-  isSample       Boolean    @default(false)
+  invoiceValue   Float           @default(0) // USD
+  freight        Float           @default(0) // USD
+  insurance      Float           @default(0) // USD
+  otherCosts     Float           @default(0) // USD: local charges, trucking...
+  dutyRate       Float           @default(0) // %
+  vatRate        Float           @default(10) // %
+  exchangeRate   Float           @default(0) // VND / USD
+  notes          String          @default("")
+  completedSteps Int[]           @default([])
+  stepDates      Json            @default("{}") // { "13": "2026-12-20" }: ngày hoàn thành từng bước
+  isSample       Boolean         @default(false)
   documents      Document[]
   attachments    Attachment[]
   payments       Payment[]
   events         ShipmentEvent[]
   shares         ShipmentShare[]
   audits         AuditLog[]
-  shareToken     String?    // link theo dõi công khai cho khách hàng (null = tắt)
-  createdAt      DateTime   @default(now())
-  updatedAt      DateTime   @updatedAt
+  shareToken     String? // link theo dõi công khai cho khách hàng (null = tắt)
+  cutoff         DateTime? // hạn cắt máng / cut-off hàng hoặc SI
+  paymentTerm    String          @default("") // T/T, L/C, D/P, D/A, CAD…
+  shipperId      String?
+  shipper        Contact?        @relation("ShipperOf", fields: [shipperId], references: [id], onDelete: SetNull)
+  consigneeId    String?
+  consignee      Contact?        @relation("ConsigneeOf", fields: [consigneeId], references: [id], onDelete: SetNull)
+  docInfo        Json            @default("{}") // số hóa đơn, ngày, hợp đồng, ký mã hiệu, notify party…
+  packages       Json            @default("[]") // dòng hàng: mô tả, số kiện, số lượng, đơn giá, trọng lượng, kích thước
+  containers     Json            @default("[]") // container: số, loại, seal, VGM
+  lc             Json            @default("{}") // thông tin L/C: số, hạn, ngày giao hàng chậm nhất…
+  budget         Json            @default("[]") // doanh thu / chi phí dự toán
+  quotes         Quote[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
 
   @@index([userEmail])
   @@index([shareToken])
 }
 
 model Document {
-  id         String   @id @default(cuid())
+  id         String    @id @default(cuid())
   shipmentId String
-  shipment   Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  shipment   Shipment  @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
   name       String
-  received   Boolean  @default(false)
+  received   Boolean   @default(false)
   expiresAt  DateTime? // ngày hết hạn hiệu lực (C/O, giấy phép, L/C…)
-  sortOrder  Int      @default(0)
+  sortOrder  Int       @default(0)
 }
 
 /// File chứng từ đính kèm (bản scan PDF/ảnh, Excel, Word). Lưu thẳng trong Postgres, giới hạn dung lượng.
@@ -85,7 +97,7 @@ model Payment {
   shipmentId  String
   shipment    Shipment  @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
   userEmail   String
-  kind        String    // PAYABLE | RECEIVABLE
+  kind        String // PAYABLE | RECEIVABLE
   party       String    @default("")
   description String    @default("")
   amount      Float     @default(0)
@@ -109,16 +121,21 @@ model UserSetting {
   emailAlerts Boolean   @default(false)
   lang        String    @default("vi") // ngôn ngữ giao diện và email: vi | en
   lastAlertAt DateTime?
+  pushAlerts  Boolean   @default(true) // gửi thông báo đẩy khi có thiết bị đã đăng ký
+  lastPushAt  DateTime?
+  icsToken    String?   // link lịch riêng (iCal) để thêm vào Google Calendar / iPhone
   updatedAt   DateTime  @updatedAt
+
+  @@index([icsToken])
 }
 
 /// Đăng nhập 2 lớp bằng mã 6 số (TOTP, ví dụ Google Authenticator).
 model TwoFactor {
   email         String    @id
-  secret        String    // khóa TOTP đã mã hóa (AES-256-GCM)
+  secret        String // khóa TOTP đã mã hóa (AES-256-GCM)
   enabled       Boolean   @default(false)
   enabledAt     DateTime?
-  recoveryCodes String[]  // mã khôi phục, lưu dạng băm SHA-256
+  recoveryCodes String[] // mã khôi phục, lưu dạng băm SHA-256
   lastStep      Int       @default(0) // chống dùng lại cùng một mã
   failedCount   Int       @default(0)
   lockedUntil   DateTime?
@@ -192,11 +209,71 @@ model HsCode {
 
 /// Tỷ giá tham khảo lấy tự động (bộ nhớ đệm), ví dụ pair = "USD-VND".
 model FxRate {
-  pair       String    @id
-  rate       Float
-  source     String
-  rateTime   DateTime? // thời điểm nguồn cập nhật tỷ giá
-  fetchedAt  DateTime
-  lastTryAt  DateTime
-  lastError  String    @default("")
+  pair      String    @id
+  rate      Float
+  source    String
+  rateTime  DateTime? // thời điểm nguồn cập nhật tỷ giá
+  fetchedAt DateTime
+  lastTryAt DateTime
+  lastError String    @default("")
+}
+
+/// Danh bạ đối tác: shipper, consignee, forwarder, hãng tàu/hãng bay, đại lý hải quan, nhà cung cấp, khách hàng.
+model Contact {
+  id          String     @id @default(cuid())
+  userEmail   String
+  kind        String     @default("OTHER")
+  name        String
+  address     String     @default("")
+  country     String     @default("")
+  taxId       String     @default("")
+  contactName String     @default("")
+  phone       String     @default("")
+  email       String     @default("")
+  note        String     @default("")
+  shipperOf   Shipment[] @relation("ShipperOf")
+  consigneeOf Shipment[] @relation("ConsigneeOf")
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([userEmail])
+}
+
+/// Báo giá cước của forwarder/hãng vận chuyển. Các báo giá cùng "rfq" được so sánh với nhau.
+model Quote {
+  id           String    @id @default(cuid())
+  userEmail    String
+  rfq          String // tên yêu cầu báo giá, VD: "HCM-LAX 1x40HC tháng 1"
+  direction    String    @default("IMPORT")
+  mode         String    @default("SEA")
+  incoterm     String    @default("FOB")
+  origin       String    @default("")
+  destination  String    @default("")
+  equipment    String    @default("")
+  vendor       String // forwarder / hãng tàu báo giá
+  currency     String    @default("USD")
+  freight      Float     @default(0)
+  localCharges Float     @default(0)
+  otherCharges Float     @default(0)
+  transitDays  Int?
+  freeDays     Int?
+  validUntil   DateTime?
+  note         String    @default("")
+  status       String    @default("OPEN") // OPEN | CHOSEN | REJECTED
+  shipmentId   String?
+  shipment     Shipment? @relation(fields: [shipmentId], references: [id], onDelete: SetNull)
+  createdAt    DateTime  @default(now())
+
+  @@index([userEmail, rfq])
+}
+
+/// Thiết bị nhận thông báo đẩy (Web Push), VD: iPhone đã thêm web ra màn hình chính.
+model PushSub {
+  endpoint  String   @id
+  userEmail String
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+
+  @@index([userEmail])
 }
