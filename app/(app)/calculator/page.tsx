@@ -1,16 +1,39 @@
 import Calculator from "./Calculator";
 import AirCalculator from "./AirCalculator";
 import LclCalculator from "./LclCalculator";
+import EtaEstimator, { type EtaInit } from "./EtaEstimator";
 import { getL } from "@/lib/i18n-server";
+import { requireEmail } from "@/lib/session";
+import { prisma } from "@/lib/db";
+import { routeStats } from "@/lib/eta";
 
-export default async function CalculatorPage() {
+type SP = { mode?: string; from?: string; to?: string; etd?: string; dir?: string };
+
+export default async function CalculatorPage({ searchParams }: { searchParams: Promise<SP> }) {
   const { L } = await getL();
+  const email = await requireEmail();
+  const sp = await searchParams;
+  const rows = await prisma.shipment.findMany({
+    where: { userEmail: email, etd: { not: null }, actualArrival: { not: null } },
+    select: { origin: true, destination: true, mode: true, etd: true, eta: true, actualArrival: true, isSample: true },
+    take: 2000,
+    orderBy: { etd: "desc" },
+  });
+  const history = routeStats(rows.map((r) => ({ origin: r.origin, destination: r.destination, mode: r.mode, etd: r.etd!, eta: r.eta, actual: r.actualArrival! })));
+  const cut = (s?: string) => (s ?? "").slice(0, 80);
+  const init: EtaInit = {
+    mode: sp.mode === "AIR" ? "AIR" : sp.mode === "SEA" ? "SEA" : undefined,
+    from: cut(sp.from), to: cut(sp.to),
+    etd: /^\d{4}-\d{2}-\d{2}$/.test(sp.etd ?? "") ? sp.etd : undefined,
+    direction: sp.dir === "IMPORT" ? "IMPORT" : sp.dir === "EXPORT" ? "EXPORT" : undefined,
+  };
   return (
     <>
       <div className="page-head">
         <div>
           <h1>{L("Công cụ tính toán", "Calculators")}</h1>
-          <p className="muted">{L("Thuế nhập khẩu, cước hàng không và cước đường biển hàng lẻ (LCL). Số mặc định là số liệu giả định.", "Import duty, air freight and sea LCL freight. Default figures are assumptions.")}</p>
+          <p className="muted">{L("Thuế nhập khẩu, cước hàng không, cước đường biển hàng lẻ (LCL) và ước tính thời gian giao hàng. Số mặc định là số liệu giả định.", "Import duty, air freight, sea LCL freight and delivery time estimate. Default figures are assumptions.")}</p>
+          <p className="small"><a href="#thue">{L("Thuế", "Duty")}</a> · <a href="#cuoc-air">{L("Cước hàng không", "Air freight")}</a> · <a href="#cuoc-lcl">LCL</a> · <a href="#eta">{L("Thời gian giao hàng", "Delivery time")}</a></p>
         </div>
       </div>
       <h2 id="thue">{L("1. Tính thuế nhập khẩu", "1. Import duty and VAT")}</h2>
@@ -19,6 +42,8 @@ export default async function CalculatorPage() {
       <AirCalculator />
       <h2 id="cuoc-lcl" style={{ marginTop: 32 }}>{L("3. Tính cước đường biển hàng lẻ (LCL)", "3. Sea LCL freight")}</h2>
       <LclCalculator />
+      <h2 id="eta" style={{ marginTop: 32 }}>{L("4. Ước tính thời gian giao hàng (có trừ hao)", "4. Delivery time estimate (with buffer)")}</h2>
+      <EtaEstimator key={JSON.stringify(init)} history={history} init={init} hasSample={rows.some((r) => r.isSample)} />
     </>
   );
 }

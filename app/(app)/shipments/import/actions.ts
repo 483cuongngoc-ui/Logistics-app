@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
-import { requireEmail } from "@/lib/session";
+import { requireEmail, requireOwner } from "@/lib/session";
 import { defaultDocuments } from "@/lib/process";
 import { parseShipmentWorkbook, type ImportIssue } from "@/lib/importer";
 import { getL } from "@/lib/i18n-server";
@@ -18,7 +18,7 @@ export interface ImportResult {
 const MAX_BYTES = 4 * 1024 * 1024;
 
 export async function importShipments(_prev: ImportResult | null, f: FormData): Promise<ImportResult> {
-  const email = await requireEmail();
+  const email = await requireOwner();
   const file = f.get("file");
   const { L, lang } = await getL();
   const fail = (message: string): ImportResult => ({ done: true, created: 0, skipped: [], issues: [{ row: 0, message }] });

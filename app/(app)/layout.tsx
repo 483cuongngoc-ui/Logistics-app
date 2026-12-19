@@ -1,3 +1,4 @@
+import { requireLogin } from "@/lib/session";
 import Link from "next/link";
 import { auth } from "@/auth";
 import { requireEmail } from "@/lib/session";
@@ -7,6 +8,7 @@ import LangSwitch from "@/components/LangSwitch";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   await requireEmail(); // chuyển sang bước nhập mã nếu đã bật 2FA mà chưa xác minh
+  await requireLogin();
   const s = (await auth())!;
   const { L } = await getL();
   return (

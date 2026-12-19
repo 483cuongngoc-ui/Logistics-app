@@ -249,6 +249,11 @@ export default async function ShipmentPage({ params, searchParams }: { params: P
                 <Link href="/dashboard#bando">{L("Bản đồ tuyến", "Route map")}</Link>{L(" trên Dashboard.", " card on the Dashboard.")}
               </p>
             )}
+            <p className="small" style={{ margin: "10px 0 0" }}>
+              <Link href={`/calculator?${new URLSearchParams({ mode: s.mode, from: s.origin, to: s.destination, dir: s.direction, ...(s.etd ? { etd: s.etd.toISOString().slice(0, 10) } : {}) }).toString()}#eta`}>
+                ⏱ {L("Ước tính thời gian giao hàng cho tuyến này", "Estimate delivery time for this route")}
+              </Link>
+            </p>
           </div>
         </div>
       </div>

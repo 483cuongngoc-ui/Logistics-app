@@ -2,8 +2,10 @@ import Link from "next/link";
 import ImportForm from "./ImportForm";
 import { MAX_ROWS } from "@/lib/importer";
 import { getL } from "@/lib/i18n-server";
+import { requireOwner } from "@/lib/session";
 
 export default async function ImportPage() {
+  await requireOwner();
   const { L } = await getL();
   return (
     <>

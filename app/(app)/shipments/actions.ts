@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireEmail } from "@/lib/session";
+import { requireEmail, requireOwner } from "@/lib/session";
 import { defaultDocuments, SEA_ONLY } from "@/lib/process";
 import { sampleDocExpiry, samplePayments, sampleShipments } from "@/lib/sample";
 import { readStepDates, todayISO } from "@/lib/steps";
@@ -96,7 +96,7 @@ async function validate(owner: string, data: ReturnType<typeof parse>, f: FormDa
 }
 
 export async function createShipment(prev: FormState | null, f: FormData): Promise<FormState | null> {
-  const email = await requireEmail();
+  const email = await requireOwner();
   const data = parse(f);
   const bad = await validate(email, data, f, prev);
   if (bad) return bad;
@@ -137,7 +137,7 @@ export async function deleteShipment(id: string) {
 
 /** Nhân bản lô: giữ thông tin thương mại, tuyến, chi phí và danh mục chứng từ; bỏ ngày, tiến độ và số tham chiếu riêng của chuyến. */
 export async function duplicateShipment(id: string) {
-  const email = await requireEmail();
+  const email = await requireOwner();
   await need(id, email, "VIEW");
   const s = await prisma.shipment.findUniqueOrThrow({ where: { id }, include: { documents: { orderBy: { sortOrder: "asc" } } } });
   const base = `${s.code}-COPY`;
@@ -261,7 +261,7 @@ export async function removeDocument(shipmentId: string, docId: string) {
 }
 
 export async function createSampleData() {
-  const email = await requireEmail();
+  const email = await requireOwner();
   for (const s of sampleShipments()) {
     await prisma.shipment.create({
       data: {

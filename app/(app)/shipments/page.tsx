@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requireEmail } from "@/lib/session";
+import { isOwnerAccount } from "@/lib/allow";
 import { getSteps, progress, dirLabel, modeLabel } from "@/lib/process";
 import { fmtDate, usd } from "@/lib/format";
 import { logisticsCost } from "@/lib/calc";
@@ -22,6 +23,7 @@ function SortTh({ k, p, className, lang }: { k: SortKey; p: ListParams; classNam
 
 export default async function ShipmentsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const email = await requireEmail();
+  const owner = isOwnerAccount(email);
   const p = parseListParams(await searchParams);
   const { q, direction, mode, status } = p;
   const all = await prisma.shipment.findMany({
@@ -41,6 +43,11 @@ export default async function ShipmentsPage({ searchParams }: { searchParams: Pr
 
   return (
     <>
+      {!owner && (
+        <div className="card" role="status" style={{ marginBottom: 16, background: "var(--warnbg)", border: 0 }}>
+          {L("Bạn đang dùng tài khoản được chia sẻ: chỉ xem / làm việc trên các lô hàng chủ web đã chia sẻ cho bạn (mục “Được chia sẻ với tôi”). Không tạo được lô mới.", "You are using a shared account: you can only view / work on shipments the owner shared with you (“Shared with me”). You cannot create new shipments.")}
+        </div>
+      )}
       <div className="page-head">
         <div>
           <h1>{L("Lô hàng", "Shipments")}</h1>
@@ -51,8 +58,8 @@ export default async function ShipmentsPage({ searchParams }: { searchParams: Pr
             // Thẻ <a> thường (không dùng Link) để trình duyệt tải file.
             <a className="btn ghost" href={`/api/export?${exportQs}`}>{L("⬇ Xuất Excel", "⬇ Export Excel")}</a>
           )}
-          <Link className="btn ghost" href="/shipments/import">{L("⬆ Nhập Excel", "⬆ Import Excel")}</Link>
-          <Link className="btn" href="/shipments/new">{L("+ Tạo lô hàng", "+ New shipment")}</Link>
+          {owner && <Link className="btn ghost" href="/shipments/import">{L("⬆ Nhập Excel", "⬆ Import Excel")}</Link>}
+          {owner && <Link className="btn" href="/shipments/new">{L("+ Tạo lô hàng", "+ New shipment")}</Link>}
         </div>
       </div>
       <form className="toolbar" style={{ marginBottom: 16 }}>
@@ -79,7 +86,7 @@ export default async function ShipmentsPage({ searchParams }: { searchParams: Pr
         {list.length === 0 ? (
           <div className="empty">
             {all.length === 0 && !q && !direction && !mode ? (
-              <><p>{L("Chưa có lô hàng nào.", "No shipments yet.")}</p><Link className="btn" href="/shipments/new">{L("Tạo lô hàng đầu tiên", "Create your first shipment")}</Link></>
+              <><p>{L("Chưa có lô hàng nào.", "No shipments yet.")}</p>{owner && <Link className="btn" href="/shipments/new">{L("Tạo lô hàng đầu tiên", "Create your first shipment")}</Link>}</>
             ) : (
               <><p>{L("Không có lô hàng nào khớp bộ lọc.", "No shipments match the filter.")}</p><Link className="btn ghost" href="/shipments">{L("Xóa lọc", "Clear")}</Link></>
             )}

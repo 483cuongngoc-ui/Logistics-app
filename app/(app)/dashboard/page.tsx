@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requireEmail } from "@/lib/session";
+import { isOwnerAccount } from "@/lib/allow";
 import { getSteps, progress, docName } from "@/lib/process";
 import { getL } from "@/lib/i18n-server";
 import { mkL, num, type Lang } from "@/lib/i18n";
@@ -68,6 +69,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const f1 = (n: number) => num(n, lang, 1);
   const days = (n: number | string) => L(`${n} ngày`, `${n} day(s)`);
   const email = await requireEmail();
+  const owner = isOwnerAccount(email);
   const opt = await getSettings(email);
   const list = await prisma.shipment.findMany({ where: { userEmail: email }, include: { documents: { select: { id: true, name: true, received: true, expiresAt: true } } } });
 
@@ -76,10 +78,16 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       <div className="card empty">
         <h1>{L("Chào mừng đến Logistics Hub", "Welcome to Logistics Hub")}</h1>
         <p className="muted">{L("Bạn chưa có lô hàng nào. Tạo lô hàng thật hoặc tải dữ liệu mẫu (giả định) để xem dashboard hoạt động.", "You have no shipments yet. Create a real one or load sample (fictional) data to see the dashboard at work.")}</p>
-        <div className="inline" style={{ justifyContent: "center" }}>
-          <Link className="btn" href="/shipments/new">{L("+ Tạo lô hàng", "+ New shipment")}</Link>
-          <form action={createSampleData}><button className="btn ghost" type="submit">{L("Tải dữ liệu mẫu", "Load sample data")}</button></form>
-        </div>
+        {owner ? (
+          <div className="inline" style={{ justifyContent: "center" }}>
+            <Link className="btn" href="/shipments/new">{L("+ Tạo lô hàng", "+ New shipment")}</Link>
+            <form action={createSampleData}><button className="btn ghost" type="submit">{L("Tải dữ liệu mẫu", "Load sample data")}</button></form>
+          </div>
+        ) : (
+          <div className="inline" style={{ justifyContent: "center" }}>
+            <Link className="btn" href="/shipments#chiase">{L("Xem lô hàng được chia sẻ với tôi", "See shipments shared with me")}</Link>
+          </div>
+        )}
       </div>
     );
   }
@@ -146,7 +154,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           {hasSample && (
             <form action={deleteSampleData}><ConfirmButton className="btn ghost" message={L("Xóa toàn bộ dữ liệu mẫu?", "Delete all sample data?")}>{L("Xóa dữ liệu mẫu", "Delete sample data")}</ConfirmButton></form>
           )}
-          <Link className="btn" href="/shipments/new">{L("+ Tạo lô hàng", "+ New shipment")}</Link>
+          {owner && <Link className="btn" href="/shipments/new">{L("+ Tạo lô hàng", "+ New shipment")}</Link>}
         </div>
       </div>
 

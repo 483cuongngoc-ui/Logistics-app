@@ -1,11 +1,11 @@
 import ShipmentForm from "@/components/ShipmentForm";
 import { createShipment } from "../actions";
-import { requireEmail } from "@/lib/session";
+import { requireOwner } from "@/lib/session";
 import { getL } from "@/lib/i18n-server";
 import { hsOptions } from "@/lib/hs-server";
 
 export default async function NewShipmentPage() {
-  const email = await requireEmail();
+  const email = await requireOwner();
   const { L } = await getL();
   return (
     <>

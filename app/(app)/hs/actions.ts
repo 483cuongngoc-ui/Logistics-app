@@ -2,7 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireEmail } from "@/lib/session";
+import { requireEmail, requireOwner } from "@/lib/session";
 import { cleanHs } from "@/lib/hs";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
@@ -14,7 +14,7 @@ const rate = (f: FormData, k: string) => {
 };
 
 export async function saveHs(f: FormData) {
-  const email = await requireEmail();
+  const email = await requireOwner();
   const code = cleanHs(str(f, "code"));
   if (code.replace(/\./g, "").length < 4) redirect("/hs?msg=code");
   const data = { description: str(f, "description").slice(0, 300), dutyRate: rate(f, "dutyRate"), vatRate: rate(f, "vatRate"), note: str(f, "note").slice(0, 300) };
@@ -32,7 +32,7 @@ export async function deleteHs(id: string) {
 
 /** Gom các mã HS đã dùng trong lô hàng của người dùng vào thư viện (không ghi đè mã đã có). */
 export async function importHsFromShipments() {
-  const email = await requireEmail();
+  const email = await requireOwner();
   const rows = await prisma.shipment.findMany({
     where: { userEmail: email, hsCode: { not: "" } },
     select: { hsCode: true, cargo: true, dutyRate: true, vatRate: true },

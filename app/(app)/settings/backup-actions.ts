@@ -3,7 +3,7 @@ import JSZip from "jszip";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
-import { requireEmail } from "@/lib/session";
+import { requireEmail, requireOwner } from "@/lib/session";
 import { BACKUP_FORMAT } from "@/lib/backup";
 import { audit } from "@/lib/audit";
 import { cleanHs } from "@/lib/hs";
@@ -23,7 +23,7 @@ const arr = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.fil
  * Chỉ THÊM lô chưa có (theo mã lô); lô trùng mã được bỏ qua, không ghi đè. File đính kèm không khôi phục từ đây.
  */
 export async function restoreBackup(f: FormData) {
-  const email = await requireEmail();
+  const email = await requireOwner();
   const file = f.get("file");
   if (!file || typeof file !== "object" || !("arrayBuffer" in file) || file.size === 0) redirect("/settings?restore=nofile#saoluu");
   if (file.size > MAX_UPLOAD) redirect("/settings?restore=big#saoluu");
