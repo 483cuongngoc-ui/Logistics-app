@@ -41,7 +41,8 @@ export default async function ShipmentPage({ params, searchParams }: { params: P
   if (!r) notFound();
   const canEdit = atLeast(r.role, "EDIT");
   const isOwner = r.role === "OWNER";
-  const s = await prisma.shipment.findUnique({
+  // Chạy song song các truy vấn độc lập để trang mở nhanh hơn.
+  const [s, agg, opt, coords] = await Promise.all([prisma.shipment.findUnique({
     where: { id },
     include: {
       documents: { orderBy: { sortOrder: "asc" } },
@@ -52,10 +53,10 @@ export default async function ShipmentPage({ params, searchParams }: { params: P
       audits: { orderBy: { createdAt: "desc" }, take: sp.log === "all" ? 500 : 15 },
       _count: { select: { audits: true } },
     },
-  });
+  }), prisma.attachment.aggregate({ where: { userEmail: r.owner }, _sum: { size: true } }), getSettings(email), customCoords(r.owner)]);
   if (!s) notFound();
   const owner = r.owner;
-  const usedBytes = (await prisma.attachment.aggregate({ where: { userEmail: owner }, _sum: { size: true } }))._sum.size ?? 0;
+  const usedBytes = agg._sum.size ?? 0;
   const owe = outstanding(s.payments);
 
   const FILE_MSG: Record<string, { cls: string; text: string }> = {
@@ -78,9 +79,8 @@ export default async function ShipmentPage({ params, searchParams }: { params: P
   const p = progress(s.completedSteps, steps.length, lang);
   const got = s.documents.filter((d) => d.received).length;
   const dates = readStepDates(s.stepDates);
-  const opt = await getSettings(email);
   const ft = freeTimeOf(s, opt, new Date(), lang);
-  const geo = mapData([{ ...s, done: p.done >= p.total }], (await customCoords(owner)).map);
+  const geo = mapData([{ ...s, done: p.done >= p.total }], coords.map);
   let arrival: { text: string; cls: string } | null = null;
   if (s.actualArrival && s.eta) {
     const late = daysBetween(s.eta, s.actualArrival);

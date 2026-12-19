@@ -5,6 +5,8 @@ import { requireEmail } from "@/lib/session";
 import { logout } from "./settings/actions";
 import { getL } from "@/lib/i18n-server";
 import LangSwitch from "@/components/LangSwitch";
+import PendingBar from "@/components/PendingBar";
+import { Suspense } from "react";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   await requireEmail(); // chuyển sang bước nhập mã nếu đã bật 2FA mà chưa xác minh
@@ -13,6 +15,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const { L } = await getL();
   return (
     <>
+      <Suspense fallback={null}><PendingBar /></Suspense>
       <header className="nav">
         <div className="nav-inner">
           <Link href="/dashboard" className="brand">⚓ Logistics Hub</Link>

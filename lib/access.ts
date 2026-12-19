@@ -1,10 +1,11 @@
+import { cache } from "react";
 import { prisma } from "./db";
 
 /** Quyền của một người trên một lô hàng: chủ lô, được sửa, chỉ xem. */
 export type Role = "OWNER" | "EDIT" | "VIEW";
 const RANK: Record<Role, number> = { VIEW: 1, EDIT: 2, OWNER: 3 };
 
-export async function roleOf(shipmentId: string, email: string): Promise<{ role: Role; owner: string } | null> {
+export const roleOf = cache(async (shipmentId: string, email: string): Promise<{ role: Role; owner: string } | null> => {
   const s = await prisma.shipment.findUnique({
     where: { id: shipmentId },
     select: { userEmail: true, shares: { where: { email }, select: { role: true } } },
@@ -13,7 +14,7 @@ export async function roleOf(shipmentId: string, email: string): Promise<{ role:
   if (s.userEmail === email) return { role: "OWNER", owner: s.userEmail };
   const r = s.shares[0]?.role;
   return r === "EDIT" || r === "VIEW" ? { role: r, owner: s.userEmail } : null;
-}
+});
 
 export const atLeast = (role: Role, need: Role) => RANK[role] >= RANK[need];
 

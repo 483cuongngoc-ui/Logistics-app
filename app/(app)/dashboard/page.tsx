@@ -70,8 +70,13 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const days = (n: number | string) => L(`${n} ngày`, `${n} day(s)`);
   const email = await requireEmail();
   const owner = isOwnerAccount(email);
-  const opt = await getSettings(email);
-  const list = await prisma.shipment.findMany({ where: { userEmail: email }, include: { documents: { select: { id: true, name: true, received: true, expiresAt: true } } } });
+  // Chạy song song các truy vấn độc lập để trang mở nhanh hơn.
+  const [opt, list, payments, coords] = await Promise.all([
+    getSettings(email),
+    prisma.shipment.findMany({ where: { userEmail: email }, include: { documents: { select: { id: true, name: true, received: true, expiresAt: true } } } }),
+    prisma.payment.findMany({ where: { userEmail: email }, include: { shipment: { select: { id: true, code: true } } } }),
+    customCoords(email),
+  ]);
 
   if (list.length === 0) {
     return (
@@ -133,7 +138,6 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     .sort((a, b) => a.eta!.getTime() - b.eta!.getTime());
   const freeTime = freeTimeStatus(list, opt, today, lang);
   const docAlerts = docExpiryStatus(list, opt.docWarnDays, today);
-  const payments = await prisma.payment.findMany({ where: { userEmail: email }, include: { shipment: { select: { id: true, code: true } } } });
   const payDue = duePayments(payments, opt.docWarnDays, today, lang);
   const owe = outstanding(payments);
   const overdue = freeTime.filter((x) => x.level === "bad").length;
@@ -143,7 +147,6 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const releaseDays = ftAll.map((x) => x.releaseDays).filter((n): n is number => n != null);
   const cycleDays = ftAll.filter((x) => x.finished && x.used != null).map((x) => x.used!);
   const overrun = ftAll.filter((x) => x.finished && x.left != null && x.left < 0);
-  const coords = await customCoords(email);
   const geo = mapData(withP.map(({ s, p }) => ({ ...s, done: p.done >= p.total })), coords.map);
 
   return (

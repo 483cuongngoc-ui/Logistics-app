@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { prisma } from "./db";
 import { decryptSecret, hashRecovery, safeEqual, sign, verifyCode } from "./totp";
@@ -16,8 +17,11 @@ const LOCK_MIN = 5;
 const payload = (email: string, exp: number, enabledAt: Date) => `${email}|${exp}|${enabledAt.getTime()}`;
 
 /** true nếu không cần (chưa bật 2FA) hoặc đã xác minh trên trình duyệt này. */
+// Gộp truy vấn trong cùng một lần tải trang (layout và trang đều kiểm tra).
+const twoFactorOf = cache((email: string) => prisma.twoFactor.findUnique({ where: { email }, select: { enabled: true, enabledAt: true } }));
+
 export async function mfaSatisfied(email: string): Promise<boolean> {
-  const tf = await prisma.twoFactor.findUnique({ where: { email }, select: { enabled: true, enabledAt: true } });
+  const tf = await twoFactorOf(email);
   if (!tf?.enabled || !tf.enabledAt) return true;
   const raw = (await cookies()).get(MFA_COOKIE)?.value ?? "";
   const [expStr, sig] = raw.split(".");
