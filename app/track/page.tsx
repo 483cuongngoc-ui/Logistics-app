@@ -6,8 +6,22 @@ import { fmtDate } from "@/lib/format";
 import { modeLabel } from "@/lib/process";
 import { normRef, refsOf } from "@/lib/tracking";
 import TrackShell from "./TrackShell";
+import type { Metadata } from "next";
 
-export const metadata = { robots: { index: false, follow: false } };
+// Trang tra cứu trống được phép lên Google; trang kết quả (?no=...) thì không.
+export async function generateMetadata({ searchParams }: { searchParams: Promise<{ no?: string }> }): Promise<Metadata> {
+  const { lang } = await getL(true);
+  const hasQuery = !!((await searchParams).no ?? "").trim();
+  const en = lang === "en";
+  return {
+    title: en ? "Track a shipment – Logistics Hub" : "Tra cứu lô hàng – Logistics Hub",
+    description: en
+      ? "Logistics Hub shipment tracking: enter your B/L, AWB, booking or container number to see the status and ETA of your shipment."
+      : "Tra cứu lô hàng Logistics Hub: nhập số vận đơn B/L, AWB, booking hoặc số container để xem trạng thái và ngày dự kiến đến (ETA).",
+    alternates: { canonical: "/track" },
+    robots: hasQuery ? { index: false, follow: false } : { index: true, follow: true },
+  };
+}
 export const dynamic = "force-dynamic";
 
 // Giới hạn đơn giản số lần tra cứu theo IP (bộ nhớ của từng máy chủ; đủ để chặn dò hàng loạt cơ bản).
