@@ -99,8 +99,8 @@ export default function CurrencyConverter() {
         </p>
         <div className="note small">
           <b>{L("Lưu ý khi dùng:", "Note:")}</b>{" "}
-          {L("Đây là tỷ giá trung bình thị trường để ước tính. Khi thanh toán (T/T, L/C), ngân hàng áp dụng tỷ giá bán của họ (thường cao hơn). Tỷ giá tính thuế nhập khẩu trên tờ khai hải quan do hệ thống hải quan áp dụng theo quy định hiện hành (Thông tư 39/2018/TT-BTC: tỷ giá mua chuyển khoản của Hội sở chính Vietcombank cuối ngày thứ Năm tuần trước, dùng cho cả tuần) – hãy lấy số đó khi tính thuế chính xác.",
-            "These are mid-market rates for estimates. For payments (T/T, L/C) banks apply their own selling rate (usually higher). The duty rate on a Vietnamese customs declaration follows current rules (Circular 39/2018/TT-BTC: Vietcombank head-office transfer buying rate at the end of the previous Thursday, used for the whole week) – use that figure for exact duty.")}
+          {L("Đây là tỷ giá trung bình thị trường để ước tính. Khi thanh toán (T/T, L/C), ngân hàng áp dụng tỷ giá bán của họ (thường cao hơn). Tỷ giá tính thuế nhập khẩu trên tờ khai hải quan do hệ thống hải quan áp dụng theo quy định hải quan hiện hành (hiện là tỷ giá mua chuyển khoản của Hội sở chính Vietcombank chốt cuối ngày thứ Năm tuần trước, dùng cho cả tuần; quy định có thể thay đổi) – hãy lấy số đó khi tính thuế chính xác.",
+            "These are mid-market rates for estimates. For payments (T/T, L/C) banks apply their own selling rate (usually higher). The duty rate on a Vietnamese customs declaration follows current customs rules (currently the Vietcombank head-office transfer buying rate at the end of the previous Thursday, used for the whole week; rules may change) – use that figure for exact duty.")}
         </div>
       </div>
     </div>
