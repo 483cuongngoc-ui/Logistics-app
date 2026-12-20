@@ -54,6 +54,15 @@ There is **no lint config and no test suite**; `tsc --noEmit` is the verificatio
 
 A web app to manage and control import/export shipments and container load (sea + air): track each shipment through its process steps, keep the document checklist, estimate taxes and landed cost, plan how cargo loads into containers, and warn about free-time (DEM/DET), cut-off and document-expiry deadlines. Features: shipment management (Incoterms 2020, ETD/ETA, 16-step import / 12-step export workflow), document checklist (Invoice, Packing List, B/L or AWB, C/O, D/O, customs declaration…), tax and cost calculator, KPI dashboard (on-time delivery, lead time, logistics cost / cargo value, monthly cost, upcoming arrivals), plus sample data to try the app.
 
+## Truck tracking / auto-arrangement: current state
+
+The repo has **no truck, driver, vehicle or dispatch model** (check `prisma/schema.prisma` before assuming). What exists and what to build on:
+- Container load planning: `loadPlan()` in `lib/cargo.ts` — one cargo item type, grid stacking over all allowed rotations, 2% clearance, limited by volume or payload per container type (`CONTAINER_SPECS`), returns containers needed. It is an estimate, not a mixed-cargo/3D bin-packer; UI in `app/(app)/calculator/LoadCalculator.tsx`.
+- "Tracking" is manual: `ShipmentEvent` log (shown on `/track/[token]`) and `carrierLinks()` in `lib/tracking.ts` that only builds outbound lookup URLs (no carrier/GPS API calls, and CSP `connect-src 'self'` blocks browser calls to third parties).
+- Containers per shipment are stored in `Shipment.containers` (JSON, `ContainerLine`: no, type, seal, vgm, pkgs); `Shipment.packages` holds cargo lines.
+
+Automatic truck assignment or live GPS tracking would need new Prisma models (+ `prisma/setup.sql`), a server-side integration for position data, and CSP/env changes; keep new logic as pure functions in `lib/` like the existing calculators.
+
 ## User context
 
 The owner is Cường, a logistics student whose strength is analysing economic/financial data and reading reports. He wants to understand the logistics system in depth, especially sea and air freight, import/export procedure, sales and purchasing, reporting, and notarised/certified documents. He often needs deliverables as Word and PowerPoint files. Reply in Vietnamese unless asked otherwise; explain logistics terms clearly (keep standard terms such as Incoterms, B/L, AWB, C/O, D/O in English).
