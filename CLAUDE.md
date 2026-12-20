@@ -49,3 +49,20 @@ There is **no lint config and no test suite**; `tsc --noEmit` is the verificatio
 **i18n:** inline bilingual strings via `L("tiếng Việt", "English")` (`lib/i18n.ts`, `getL()` in `lib/i18n-server.ts`, `components/I18n.tsx`); language is stored per user in `UserSetting.lang`. Every new UI/email string needs both languages; many `lib/` helpers take a `lang` parameter. Code comments and domain labels are in Vietnamese.
 
 **Security headers/CSP** are defined in `next.config.ts` (restricted `img-src`/`connect-src`; `/api/files/*` sets its own CSP). Loading any new external image/script/API from the browser requires editing the CSP. `exceljs` is in `serverExternalPackages`; Server Action body limit is 4 MB (Vercel cap ~4.5 MB).
+
+## Project goal
+
+A web app to manage and control import/export shipments and container load (sea + air): track each shipment through its process steps, keep the document checklist, estimate taxes and landed cost, plan how cargo loads into containers, and warn about free-time (DEM/DET), cut-off and document-expiry deadlines. Features: shipment management (Incoterms 2020, ETD/ETA, 16-step import / 12-step export workflow), document checklist (Invoice, Packing List, B/L or AWB, C/O, D/O, customs declaration…), tax and cost calculator, KPI dashboard (on-time delivery, lead time, logistics cost / cargo value, monthly cost, upcoming arrivals), plus sample data to try the app.
+
+## User context
+
+The owner is Cường, a logistics student whose strength is analysing economic/financial data and reading reports. He wants to understand the logistics system in depth, especially sea and air freight, import/export procedure, sales and purchasing, reporting, and notarised/certified documents. He often needs deliverables as Word and PowerPoint files. Reply in Vietnamese unless asked otherwise; explain logistics terms clearly (keep standard terms such as Incoterms, B/L, AWB, C/O, D/O in English).
+
+## Deploy guide (from README)
+
+1. **Database (Neon):** create a project (region Singapore), copy the *direct* connection string (pooling off) as `DATABASE_URL`, then run `prisma/setup.sql` once in Neon's SQL Editor.
+2. **GitHub:** push this repo (private recommended for real data).
+3. **Vercel:** import the repo; set `DATABASE_URL`, `AUTH_SECRET` (long random string), `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`; deploy and note the URL.
+4. **Google OAuth (Cloud Console):** configure the consent screen (External; add Test users while in Testing mode), create an OAuth *Web application* client with the app URL as authorized JavaScript origin and `<app-url>/api/auth/callback/google` as redirect URI (add `http://localhost:3000` equivalents for local use). Put the client ID/secret in Vercel, then redeploy. `redirect_uri_mismatch` means the URI does not match exactly (check `https` and trailing slash).
+
+Local run needs Node.js 20+: `npm install`, copy `.env.example` to `.env` and fill it, `npm run db:push`, `npm run dev`.
