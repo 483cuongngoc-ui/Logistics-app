@@ -38,6 +38,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             { href: "/shipments", icon: "📦", label: L("Lô hàng", "Shipments") },
             { href: "/calendar", icon: "📅", label: L("Lịch", "Calendar") },
             { href: "/quotes", icon: "💬", label: L("Báo giá", "Quotes") },
+            { href: "/trucking", icon: "🚚", label: L("Xe tải", "Trucks") },
             { href: "/contacts", icon: "👥", label: L("Đối tác", "Contacts") },
             { href: "/reports", icon: "📈", label: L("Báo cáo", "Reports") },
             { href: "/hs", icon: "🏷️", label: L("Mã HS", "HS codes") },

@@ -277,3 +277,48 @@ model PushSub {
 
   @@index([userEmail])
 }
+
+/// Xe đầu kéo / xe tải chở container: tải trọng, số chỗ 20ft, tài xế và vị trí hiện tại (nhập tay).
+model Truck {
+  id          String    @id @default(cuid())
+  userEmail   String
+  plate       String
+  kind        String    @default("TRACTOR")
+  capacityKg  Float     @default(0) // tải trọng tối đa mỗi chuyến (kg)
+  slots       Int       @default(2) // số chỗ 20ft: 1 = 1x20, 2 = 1x40 hoặc 2x20
+  driverName  String    @default("")
+  driverPhone String    @default("")
+  status      String    @default("AVAILABLE") // AVAILABLE | OFF
+  lat         Float?
+  lon         Float?
+  locNote     String    @default("")
+  locAt       DateTime?
+  trips       Trip[]
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([userEmail, plate])
+}
+
+/// Một container cần kéo từ điểm lấy đến điểm giao; được gán (tay hoặc tự động) cho một xe.
+model Trip {
+  id            String    @id @default(cuid())
+  userEmail     String
+  truckId       String?
+  truck         Truck?    @relation(fields: [truckId], references: [id], onDelete: SetNull)
+  shipmentId    String?
+  shipmentCode  String    @default("")
+  containerNo   String    @default("")
+  containerType String    @default("40HC")
+  weightKg      Float     @default(0)
+  pickup        String    @default("")
+  dropoff       String    @default("")
+  plannedAt     DateTime?
+  status        String    @default("PLANNED") // PLANNED | ENROUTE | DONE | CANCELLED
+  note          String    @default("")
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([userEmail])
+  @@index([truckId])
+}

@@ -21,7 +21,7 @@ npx tsc --noEmit            # only static check available
 There is **no lint config and no test suite**; `tsc --noEmit` is the verification step.
 
 - `npm run build` pushes the schema to the DB first (`scripts/db-push.mjs`: uses `DATABASE_URL_UNPOOLED`, else strips `-pooler` from `DATABASE_URL`; skipped if no `DATABASE_URL`). `prisma db push` is additive-only here, so don't rely on it to drop/rename columns.
-- After changing `prisma/schema.prisma`, also update `prisma/setup.sql` (README tells users to paste it into Neon's SQL editor).
+- `prisma/setup.sql` is an outdated bootstrap (only Shipment/Document); the real schema sync is `prisma db push` via `npm run build`/`db:push`, so a schema change needs no hand-written SQL.
 - Local login without Google: set `AUTH_DEV_LOGIN=1` in `.env` (works only when `NODE_ENV !== "production"`).
 - Env vars (see `.env.example`): `DATABASE_URL`, `AUTH_SECRET`, `AUTH_GOOGLE_ID/SECRET`, optional `ALLOWED_EMAILS`, `CRON_SECRET`, SMTP (`SMTP_*`, `MAIL_FROM`, `MAIL_TRANSPORT`), web-push (`VAPID_*`), `FX_URL`, `NEXT_PUBLIC_SITE_URL`.
 
@@ -54,14 +54,12 @@ There is **no lint config and no test suite**; `tsc --noEmit` is the verificatio
 
 A web app to manage and control import/export shipments and container load (sea + air): track each shipment through its process steps, keep the document checklist, estimate taxes and landed cost, plan how cargo loads into containers, and warn about free-time (DEM/DET), cut-off and document-expiry deadlines. Features: shipment management (Incoterms 2020, ETD/ETA, 16-step import / 12-step export workflow), document checklist (Invoice, Packing List, B/L or AWB, C/O, D/O, customs declaration…), tax and cost calculator, KPI dashboard (on-time delivery, lead time, logistics cost / cargo value, monthly cost, upcoming arrivals), plus sample data to try the app.
 
-## Truck tracking / auto-arrangement: current state
+## Trucking module (`/trucking`)
 
-The repo has **no truck, driver, vehicle or dispatch model** (check `prisma/schema.prisma` before assuming). What exists and what to build on:
-- Container load planning: `loadPlan()` in `lib/cargo.ts` — one cargo item type, grid stacking over all allowed rotations, 2% clearance, limited by volume or payload per container type (`CONTAINER_SPECS`), returns containers needed. It is an estimate, not a mixed-cargo/3D bin-packer; UI in `app/(app)/calculator/LoadCalculator.tsx`.
-- "Tracking" is manual: `ShipmentEvent` log (shown on `/track/[token]`) and `carrierLinks()` in `lib/tracking.ts` that only builds outbound lookup URLs (no carrier/GPS API calls, and CSP `connect-src 'self'` blocks browser calls to third parties).
-- Containers per shipment are stored in `Shipment.containers` (JSON, `ContainerLine`: no, type, seal, vgm, pkgs); `Shipment.packages` holds cargo lines.
-
-Automatic truck assignment or live GPS tracking would need new Prisma models (+ `prisma/setup.sql`), a server-side integration for position data, and CSP/env changes; keep new logic as pure functions in `lib/` like the existing calculators.
+Owner-only page for the container truck fleet: `Truck` (plate, payload `capacityKg`, `slots` of 20ft, driver, manual position) and `Trip` (one container to haul: pickup → drop-off, weight, run date, status PLANNED/ENROUTE/DONE/CANCELLED, optional `truckId`/`shipmentId`).
+- `lib/trucking.ts`: pure `autoAssign()` — per-day first-fit-decreasing, one run per truck per day, respects payload and slots (20' = 1 slot, 40'/45' = 2), groups same-pickup trips, keeps existing assignments. It is a heuristic, not an optimal solver. `parseLocation()` accepts `"lat, lon"` or a port code from `lib/ports.ts`.
+- `app/(app)/trucking/{page,actions}.ts(x)`: Server Actions use `requireOwner()` and scope every query by `userEmail`; `components/TruckMap.tsx` is the Leaflet map (OSM tiles are already allowed by CSP).
+- Truck positions are **entered by hand**; there is no GPS/telematics integration (it would need a server-side integration and CSP/env changes). Container load estimation per container type remains `loadPlan()` in `lib/cargo.ts` (single item type, grid stacking, estimate only). Shipment tracking is still manual (`ShipmentEvent`, outbound links in `lib/tracking.ts`).
 
 ## User context
 
