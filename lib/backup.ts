@@ -36,7 +36,7 @@ export async function backupData(email: string) {
       orderBy: { createdAt: "asc" },
       include: {
         documents: { select: { name: true, received: true, expiresAt: true, sortOrder: true }, orderBy: { sortOrder: "asc" } },
-        payments: { select: { kind: true, party: true, description: true, amount: true, currency: true, method: true, dueDate: true, paidAt: true } },
+        payments: { select: { kind: true, party: true, description: true, amount: true, currency: true, method: true, dueDate: true, paidAt: true, vndRate: true, rateSource: true, rateAt: true } },
         events: { select: { at: true, location: true, description: true, createdBy: true } },
         shares: { select: { email: true, role: true } },
         audits: { select: { actor: true, action: true, detail: true, createdAt: true }, orderBy: { createdAt: "asc" } },

@@ -53,3 +53,53 @@ export function duePayments<T extends PaymentLike>(list: T[], warnDays: number, 
     .filter((x) => x.level === "bad" || x.level === "warn")
     .sort((a, b) => (a.left ?? 0) - (b.left ?? 0));
 }
+
+/* ---------- Quy đổi về VND ---------- */
+
+/** Bảng tỷ giá tối thiểu cần cho quy đổi (khớp FxTable trong lib/fx.ts: 1 USD = rates[x] đơn vị x). */
+export interface RateTable { rates: Record<string, number> }
+
+/** Số VND cho 1 đơn vị `cur` theo bảng tỷ giá; null nếu bảng không có loại tiền đó. */
+export function vndPerUnit(cur: string, table: RateTable | null): number | null {
+  if (cur === "VND") return 1;
+  const v = table?.rates.VND, c = table?.rates[cur];
+  return v && c ? v / c : null;
+}
+
+export type VndBasis = "vnd" | "locked" | "live" | "none";
+
+/**
+ * Quy đổi một khoản về VND.
+ * - Đã thanh toán và có tỷ giá đã chốt: dùng tỷ giá chốt ngày thanh toán ("locked").
+ * - Chưa thanh toán (hoặc đã TT nhưng chưa có tỷ giá): tạm tính theo tỷ giá hiện tại ("live").
+ */
+export function paymentVnd(p: { amount: number; currency: string; paidAt: Date | null; vndRate?: number | null }, table: RateTable | null): { vnd: number | null; rate: number | null; basis: VndBasis } {
+  if (p.currency === "VND") return { vnd: p.amount, rate: 1, basis: "vnd" };
+  if (p.paidAt && p.vndRate && p.vndRate > 0) return { vnd: p.amount * p.vndRate, rate: p.vndRate, basis: "locked" };
+  const r = vndPerUnit(p.currency, table);
+  return r ? { vnd: p.amount * r, rate: r, basis: "live" } : { vnd: null, rate: null, basis: "none" };
+}
+
+/** Tổng VND theo chiều: còn nợ (tạm tính tỷ giá hiện tại) và đã thanh toán (tỷ giá chốt). `missing` = có khoản không quy đổi được. */
+export function vndTotals(list: (PaymentLike & { vndRate?: number | null })[], table: RateTable | null) {
+  const z = () => ({ open: 0, paid: 0, missing: false });
+  const out: Record<"PAYABLE" | "RECEIVABLE", ReturnType<typeof z>> = { PAYABLE: z(), RECEIVABLE: z() };
+  for (const p of list) {
+    const t = out[p.kind === "RECEIVABLE" ? "RECEIVABLE" : "PAYABLE"];
+    const v = paymentVnd(p, table);
+    if (v.vnd == null) { t.missing = true; continue; }
+    if (p.paidAt) t.paid += v.vnd; else t.open += v.vnd;
+  }
+  return out;
+}
+
+/** Đọc tỷ giá người dùng nhập (chấp nhận 25.412, 25,412.5, 25412,5). */
+export function parseRate(s: string): number | null {
+  let t = s.trim().replace(/\s/g, "");
+  if (!t) return null;
+  if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) t = t.replace(/\./g, "").replace(",", ".");
+  else if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) t = t.replace(/,/g, "");
+  else t = t.replace(",", ".");
+  const n = Number(t);
+  return Number.isFinite(n) && n > 0 && n < 1e7 ? n : null;
+}

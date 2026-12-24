@@ -4,17 +4,17 @@ import QRCode from "qrcode";
 import { prisma } from "@/lib/db";
 import { requireEmail } from "@/lib/session";
 import { getSteps, progress, dirLabel, modeLabel, docName } from "@/lib/process";
-import { fmtDate, usd, daysBetween, inputDate } from "@/lib/format";
+import { fmtDate, usd, vnd, daysBetween, inputDate } from "@/lib/format";
 import { logisticsCost } from "@/lib/calc";
 import CostTable from "@/components/CostTable";
 import ConfirmButton from "@/components/ConfirmButton";
 import {
   toggleStep, setStepDate, toggleDocument, addDocument, removeDocument, deleteShipment, setDocExpiry, duplicateShipment,
-  uploadAttachments, deleteAttachment, addPayment, togglePaid, deletePayment, addEvent, deleteEvent, enableTracking, disableTracking,
+  uploadAttachments, deleteAttachment, addPayment, togglePaid, markPaid, setPaymentRate, deletePayment, addEvent, deleteEvent, enableTracking, disableTracking,
   addShare, removeShare,
 } from "../actions";
 import { docExpiry, docExpiryText } from "@/lib/docexpiry";
-import { readStepDates } from "@/lib/steps";
+import { readStepDates, todayISO } from "@/lib/steps";
 import { freeTimeOf } from "@/lib/demdet";
 import { getSettings } from "@/lib/settings";
 import RouteMap from "@/components/RouteMap";
@@ -22,7 +22,8 @@ import { customCoords, mapData } from "@/lib/maproutes";
 import FileUpload from "@/components/FileUpload";
 import CopyButton from "@/components/CopyButton";
 import { ACCEPT, MAX_FILE, USER_QUOTA, canInline, fmtSize } from "@/lib/files";
-import { kindLabel, methodLabel, METHODS, CURRENCIES, paymentStatus, outstanding, money, sumText } from "@/lib/payments";
+import { kindLabel, methodLabel, METHODS, CURRENCIES, paymentStatus, outstanding, money, sumText, paymentVnd, vndPerUnit, vndTotals } from "@/lib/payments";
+import { usdTable } from "@/lib/fx";
 import { roleOf, atLeast } from "@/lib/access";
 import { auditLabel } from "@/lib/audit";
 import { getL } from "@/lib/i18n-server";
@@ -43,7 +44,7 @@ export default async function ShipmentPage({ params, searchParams }: { params: P
   const canEdit = atLeast(r.role, "EDIT");
   const isOwner = r.role === "OWNER";
   // Chạy song song các truy vấn độc lập để trang mở nhanh hơn.
-  const [s, agg, opt, coords] = await Promise.all([prisma.shipment.findUnique({
+  const [s, agg, opt, coords, fxt] = await Promise.all([prisma.shipment.findUnique({
     where: { id },
     include: {
       documents: { orderBy: { sortOrder: "asc" } },
@@ -54,11 +55,13 @@ export default async function ShipmentPage({ params, searchParams }: { params: P
       audits: { orderBy: { createdAt: "desc" }, take: sp.log === "all" ? 500 : 15 },
       _count: { select: { audits: true } },
     },
-  }), prisma.attachment.aggregate({ where: { userEmail: r.owner }, _sum: { size: true } }), getSettings(email), customCoords(r.owner)]);
+  }), prisma.attachment.aggregate({ where: { userEmail: r.owner }, _sum: { size: true } }), getSettings(email), customCoords(r.owner), usdTable().catch(() => null)]);
   if (!s) notFound();
   const owner = r.owner;
   const usedBytes = agg._sum.size ?? 0;
   const owe = outstanding(s.payments);
+  const oweVnd = vndTotals(s.payments, fxt);
+  const rateTxt = (r: number) => num(r, lang, 0, r < 100 ? 2 : 0);
 
   const FILE_MSG: Record<string, { cls: string; text: string }> = {
     "chon-file": { cls: "warn", text: L("Hãy chọn ít nhất một file.", "Choose at least one file.") },
@@ -389,7 +392,7 @@ export default async function ShipmentPage({ params, searchParams }: { params: P
         )}
       </div>
 
-      <Extras s={s} owner={owner} canEdit={canEdit} lang={lang} />
+      <Extras s={s} owner={owner} canEdit={canEdit} lang={lang} fxt={fxt} />
 
       <div className="card" style={{ marginTop: 16 }} id="congno">
         <h2>{L("Công nợ & thanh toán", "Payables & receivables")}</h2>
@@ -398,12 +401,21 @@ export default async function ShipmentPage({ params, searchParams }: { params: P
           {opt.docWarnDays} {L("ngày sẽ hiện trên Dashboard và trong email nhắc.", "day(s) appear on the Dashboard and in reminder emails.")}
         </p>
         {s.payments.length > 0 && (
+          <p className="small muted">
+            {L("Quy đổi VND: khi bấm “Đã thanh toán”, app chốt tỷ giá của ngày đó (nhập tỷ giá ngân hàng nếu có; để trống thì lấy tỷ giá tham khảo hiện tại). Khoản chưa thanh toán được tạm tính theo tỷ giá hôm nay nên con số sẽ thay đổi theo ngày.",
+              "VND conversion: when you click “Mark paid”, the app locks that day's rate (enter your bank's rate if you have it; blank = current reference rate). Unpaid items are estimated at today's rate, so their VND value changes daily.")}
+            {fxt ? L(` Nguồn tỷ giá tham khảo: ${fxt.source}${fxt.stale ? " (đang dùng số cũ)" : ""}.`, ` Reference rates: ${fxt.source}${fxt.stale ? " (using older data)" : ""}.`) : L(" Hiện chưa lấy được tỷ giá tham khảo.", " Reference rates are unavailable right now.")}
+          </p>
+        )}
+        {s.payments.length > 0 && (
           <div style={{ overflowX: "auto" }}>
             <table className="t">
-              <thead><tr><th>{L("Loại", "Type")}</th><th>{L("Đối tượng", "Party")}</th><th>{L("Nội dung", "Description")}</th><th>{L("Phương thức", "Method")}</th><th className="num">{L("Số tiền", "Amount")}</th><th>{L("Hạn", "Due")}</th><th>{L("Trạng thái", "Status")}</th><th></th></tr></thead>
+              <thead><tr><th>{L("Loại", "Type")}</th><th>{L("Đối tượng", "Party")}</th><th>{L("Nội dung", "Description")}</th><th>{L("Phương thức", "Method")}</th><th className="num">{L("Số tiền", "Amount")}</th><th className="num">{L("Quy đổi VND", "In VND")}</th><th>{L("Hạn", "Due")}</th><th>{L("Trạng thái", "Status")}</th><th></th></tr></thead>
               <tbody>
                 {s.payments.map((x) => {
                   const st = paymentStatus(x, opt.docWarnDays, new Date(), lang);
+                  const cv = paymentVnd(x, fxt);
+                  const live = x.currency !== "VND" ? vndPerUnit(x.currency, fxt) : null;
                   return (
                     <tr key={x.id}>
                       <td><span className={`badge ${x.kind === "PAYABLE" ? "exp" : "imp"}`}>{kindLabel(x.kind, lang)}</span></td>
@@ -411,12 +423,37 @@ export default async function ShipmentPage({ params, searchParams }: { params: P
                       <td className="small">{x.description || "—"}</td>
                       <td className="small">{methodLabel(x.method, lang) || "—"}</td>
                       <td className="num">{money(x.amount, x.currency, lang)}</td>
+                      <td className="num">
+                        {cv.vnd == null ? <span className="small muted">{L("chưa có tỷ giá", "no rate")}</span> : <>{cv.basis === "live" ? "≈ " : ""}{vnd(cv.vnd, lang)}</>}
+                        {cv.basis === "locked" && <div className="small muted">{L("TG", "Rate")} {rateTxt(cv.rate!)} · {x.rateSource === "MANUAL" ? L("nhập tay", "manual") : L(`tự động${x.rateAt ? " " + fmtDate(x.rateAt) : ""}`, `auto${x.rateAt ? " " + fmtDate(x.rateAt) : ""}`)}</div>}
+                        {cv.basis === "live" && <div className="small muted">{x.paidAt ? L("TT chưa chốt tỷ giá – tạm tính hôm nay", "Paid, rate not locked – today's rate") : L("tạm tính tỷ giá hôm nay", "at today's rate")} {rateTxt(cv.rate!)}</div>}
+                      </td>
                       <td className="small">{fmtDate(x.dueDate)}</td>
                       <td><span className={`badge ${st.level === "paid" ? "ok" : st.level}`}>{x.paidAt ? L(`Đã TT ${fmtDate(x.paidAt)}`, `Paid ${fmtDate(x.paidAt)}`) : st.text}</span></td>
                       <td>
                         {canEdit && (
-                          <div className="inline" style={{ gap: 4, flexWrap: "nowrap" }}>
-                            <form action={togglePaid.bind(null, s.id, x.id)}><button className="btn ghost sm" type="submit">{x.paidAt ? L("Bỏ đánh dấu", "Unmark") : L("Đã thanh toán", "Mark paid")}</button></form>
+                          <div className="payact">
+                            {x.paidAt ? (
+                              <>
+                                <form action={togglePaid.bind(null, s.id, x.id)}><button className="btn ghost sm" type="submit">{L("Bỏ đánh dấu", "Unmark")}</button></form>
+                                {x.currency !== "VND" && (
+                                  <details className="payrate">
+                                    <summary className="small">{L("Sửa tỷ giá", "Edit rate")}</summary>
+                                    <form action={setPaymentRate.bind(null, s.id, x.id)} className="payact">
+                                      <input name="rate" inputMode="decimal" aria-label={L("Tỷ giá VND", "VND rate")} placeholder={live ? rateTxt(live) : "VND / " + x.currency} defaultValue={x.rateSource === "MANUAL" && x.vndRate ? String(x.vndRate) : ""} />
+                                      <button className="btn ghost sm" type="submit">{L("Lưu", "Save")}</button>
+                                    </form>
+                                    <div className="small muted">{L("Nhập tỷ giá trên giấy báo ngân hàng; để trống = tỷ giá tham khảo hiện tại.", "Enter the rate on the bank advice; blank = current reference rate.")}</div>
+                                  </details>
+                                )}
+                              </>
+                            ) : (
+                              <form action={markPaid.bind(null, s.id, x.id)} className="payact">
+                                <input type="date" name="paidAt" defaultValue={todayISO()} aria-label={L("Ngày thanh toán", "Payment date")} />
+                                {x.currency !== "VND" && <input name="rate" inputMode="decimal" aria-label={L(`Tỷ giá VND/${x.currency} (để trống = tự động)`, `VND/${x.currency} rate (blank = auto)`)} title={L("Tỷ giá ngày thanh toán (VD tỷ giá ngân hàng). Để trống = lấy tỷ giá tham khảo hiện tại.", "Rate on the payment date (e.g. your bank's). Blank = current reference rate.")} placeholder={live ? L("TG ", "Rate ") + rateTxt(live) : L("Tỷ giá", "Rate")} />}
+                                <button className="btn ghost sm" type="submit">{L("Đã thanh toán", "Mark paid")}</button>
+                              </form>
+                            )}
                             <form action={deletePayment.bind(null, s.id, x.id)}><ConfirmButton className="x" message={L("Xóa khoản này?", "Delete this item?")}>×</ConfirmButton></form>
                           </div>
                         )}
@@ -424,8 +461,9 @@ export default async function ShipmentPage({ params, searchParams }: { params: P
                     </tr>
                   );
                 })}
-                <tr className="total"><td colSpan={4}>{L("Còn phải trả", "Outstanding payables")}</td><td className="num" colSpan={4}>{sumText(owe.PAYABLE, lang)}</td></tr>
-                <tr className="total"><td colSpan={4}>{L("Còn phải thu", "Outstanding receivables")}</td><td className="num" colSpan={4}>{sumText(owe.RECEIVABLE, lang)}</td></tr>
+                <tr className="total"><td colSpan={4}>{L("Còn phải trả", "Outstanding payables")}</td><td className="num">{sumText(owe.PAYABLE, lang)}</td><td className="num">≈ {vnd(oweVnd.PAYABLE.open, lang)}</td><td colSpan={3}></td></tr>
+                <tr className="total"><td colSpan={4}>{L("Còn phải thu", "Outstanding receivables")}</td><td className="num">{sumText(owe.RECEIVABLE, lang)}</td><td className="num">≈ {vnd(oweVnd.RECEIVABLE.open, lang)}</td><td colSpan={3}></td></tr>
+                <tr><td colSpan={5} className="small">{L("Đã trả / đã thu (VND theo tỷ giá ngày thanh toán)", "Paid out / received (VND at payment-date rates)")}</td><td className="num small">{vnd(oweVnd.PAYABLE.paid, lang)} / {vnd(oweVnd.RECEIVABLE.paid, lang)}</td><td colSpan={3}></td></tr>
               </tbody>
             </table>
           </div>

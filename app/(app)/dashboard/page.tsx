@@ -6,7 +6,8 @@ import { getSteps, progress, docName } from "@/lib/process";
 import { getL } from "@/lib/i18n-server";
 import { mkL, num, type Lang } from "@/lib/i18n";
 import { logisticsCost } from "@/lib/calc";
-import { usd, fmtDate, daysBetween } from "@/lib/format";
+import { usd, vnd, fmtDate, daysBetween } from "@/lib/format";
+import { usdTable } from "@/lib/fx";
 import { createSampleData, deleteSampleData } from "../shipments/actions";
 import ConfirmButton from "@/components/ConfirmButton";
 import { groupCost, routeOf, type GroupRow } from "@/lib/reports";
@@ -17,7 +18,7 @@ import { docExpiryStatus, docExpiryText } from "@/lib/docexpiry";
 import RouteMap from "@/components/RouteMap";
 import { customCoords, mapData } from "@/lib/maproutes";
 import { savePlaceCoord, deletePlaceCoord } from "../shipments/actions";
-import { duePayments, outstanding, sumText, money, kindLabel, methodLabel } from "@/lib/payments";
+import { duePayments, outstanding, sumText, money, kindLabel, methodLabel, vndTotals } from "@/lib/payments";
 
 function CostTable({ rows, lang }: { rows: GroupRow[]; lang: Lang }) {
   const top = rows.slice(0, 6);
@@ -71,11 +72,12 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const email = await requireEmail();
   const owner = isOwnerAccount(email);
   // Chạy song song các truy vấn độc lập để trang mở nhanh hơn.
-  const [opt, list, payments, coords] = await Promise.all([
+  const [opt, list, payments, coords, fxt] = await Promise.all([
     getSettings(email),
     prisma.shipment.findMany({ where: { userEmail: email }, include: { documents: { select: { id: true, name: true, received: true, expiresAt: true } } } }),
     prisma.payment.findMany({ where: { userEmail: email }, include: { shipment: { select: { id: true, code: true } } } }),
     customCoords(email),
+    usdTable().catch(() => null),
   ]);
 
   if (list.length === 0) {
@@ -140,6 +142,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const docAlerts = docExpiryStatus(list, opt.docWarnDays, today);
   const payDue = duePayments(payments, opt.docWarnDays, today, lang);
   const owe = outstanding(payments);
+  const oweVnd = vndTotals(payments, fxt);
   const overdue = freeTime.filter((x) => x.level === "bad").length;
   const nearDue = freeTime.filter((x) => x.level === "warn").length;
   // Thời gian giải phóng hàng (từ ngày đến tới khi thông quan, lấy hàng) và thời gian hoàn tất trả rỗng / nhận hàng
@@ -287,7 +290,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       <div className="card" style={{ marginTop: 16 }} id="congno">
         <h2 style={{ margin: 0 }}>{L("Công nợ đến hạn", "Payments due")}</h2>
         <p className="small muted" style={{ margin: "4px 0 8px" }}>
-          {L("Còn phải trả:", "Payable outstanding:")} <b>{sumText(owe.PAYABLE, lang)}</b> · {L("Còn phải thu:", "Receivable outstanding:")} <b>{sumText(owe.RECEIVABLE, lang)}</b>.
+          {L("Còn phải trả:", "Payable outstanding:")} <b>{sumText(owe.PAYABLE, lang)}</b>{Object.keys(owe.PAYABLE).some((c) => c !== "VND" && owe.PAYABLE[c]) && <> (≈ {vnd(oweVnd.PAYABLE.open, lang)})</>} · {L("Còn phải thu:", "Receivable outstanding:")} <b>{sumText(owe.RECEIVABLE, lang)}</b>{Object.keys(owe.RECEIVABLE).some((c) => c !== "VND" && owe.RECEIVABLE[c]) && <> (≈ {vnd(oweVnd.RECEIVABLE.open, lang)})</>}.
+          {" "}{L("Số ≈ VND tạm tính theo tỷ giá hôm nay.", "≈ VND is at today's rate.")}
           {" "}{L(`Danh sách dưới đây là các khoản chưa thanh toán đã quá hạn hoặc còn ≤ ${opt.docWarnDays} ngày.`, `Below are unpaid items that are overdue or due within ${opt.docWarnDays} day(s).`)}
           {" "}{payDue.filter((x) => x.level === "bad").length > 0 && <span className="badge bad">{L(`${payDue.filter((x) => x.level === "bad").length} khoản quá hạn`, `${payDue.filter((x) => x.level === "bad").length} overdue`)}</span>}
         </p>

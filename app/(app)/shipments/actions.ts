@@ -422,12 +422,68 @@ export async function addPayment(shipmentId: string, f: FormData) {
   refresh(shipmentId);
 }
 
+/** Tỷ giá tự động (VND / 1 đơn vị) từ bảng tỷ giá tham khảo; null nếu không lấy được. */
+async function autoRate(currency: string) {
+  if (currency === "VND") return null;
+  const { usdTable } = await import("@/lib/fx");
+  const { vndPerUnit } = await import("@/lib/payments");
+  const t = await usdTable().catch(() => null);
+  const r = vndPerUnit(currency, t);
+  return r ? { rate: r, at: t?.rateTime ? new Date(t.rateTime) : new Date() } : null;
+}
+
+/** Ghi nhận đã thanh toán: ngày thanh toán + tỷ giá chốt (nhập tay, hoặc tự lấy tỷ giá tham khảo hiện tại). */
+export async function markPaid(shipmentId: string, paymentId: string, f: FormData) {
+  const email = await requireEmail();
+  await editable(shipmentId, email);
+  const p = await prisma.payment.findFirst({ where: { id: paymentId, shipmentId } });
+  if (!p) return;
+  const { parseRate } = await import("@/lib/payments");
+  const paidAt = date(f, "paidAt") ?? new Date(todayISO() + "T00:00:00Z");
+  const manual = p.currency === "VND" ? null : parseRate(str(f, "rate"));
+  const auto = manual || p.currency === "VND" ? null : await autoRate(p.currency);
+  await prisma.payment.update({
+    where: { id: p.id },
+    data: {
+      paidAt,
+      vndRate: manual ?? auto?.rate ?? null,
+      rateSource: manual ? "MANUAL" : auto ? "AUTO" : "",
+      rateAt: manual ? null : auto?.at ?? null,
+    },
+  });
+  await audit(shipmentId, email, "pay_paid", `${p.party} ${p.amount} ${p.currency}${manual ?? auto ? ` @${Math.round((manual ?? auto!.rate) * 100) / 100}` : ""}`.trim());
+  refresh(shipmentId);
+}
+
+/** Sửa tỷ giá đã chốt của khoản đã thanh toán (VD theo tỷ giá thực tế trên giấy báo của ngân hàng). Bỏ trống = lấy lại tỷ giá tự động. */
+export async function setPaymentRate(shipmentId: string, paymentId: string, f: FormData) {
+  const email = await requireEmail();
+  await editable(shipmentId, email);
+  const p = await prisma.payment.findFirst({ where: { id: paymentId, shipmentId } });
+  if (!p || !p.paidAt || p.currency === "VND") return;
+  const { parseRate } = await import("@/lib/payments");
+  const manual = parseRate(str(f, "rate"));
+  const auto = manual ? null : await autoRate(p.currency);
+  await prisma.payment.update({
+    where: { id: p.id },
+    data: { vndRate: manual ?? auto?.rate ?? null, rateSource: manual ? "MANUAL" : auto ? "AUTO" : "", rateAt: manual ? null : auto?.at ?? null },
+  });
+  await audit(shipmentId, email, "pay_rate", `${p.party} ${p.amount} ${p.currency} @${Math.round((manual ?? auto?.rate ?? 0) * 100) / 100}`.trim());
+  refresh(shipmentId);
+}
+
+/** Bỏ đánh dấu đã thanh toán (xóa luôn tỷ giá đã chốt). */
 export async function togglePaid(shipmentId: string, paymentId: string) {
   const email = await requireEmail();
   await editable(shipmentId, email);
   const p = await prisma.payment.findFirst({ where: { id: paymentId, shipmentId } });
   if (!p) return;
-  await prisma.payment.update({ where: { id: p.id }, data: { paidAt: p.paidAt ? null : new Date(todayISO() + "T00:00:00Z") } });
+  if (!p.paidAt) {
+    const auto = await autoRate(p.currency);
+    await prisma.payment.update({ where: { id: p.id }, data: { paidAt: new Date(todayISO() + "T00:00:00Z"), vndRate: auto?.rate ?? null, rateSource: auto ? "AUTO" : "", rateAt: auto?.at ?? null } });
+  } else {
+    await prisma.payment.update({ where: { id: p.id }, data: { paidAt: null, vndRate: null, rateSource: "", rateAt: null } });
+  }
   await audit(shipmentId, email, p.paidAt ? "pay_unpaid" : "pay_paid", `${p.party} ${p.amount} ${p.currency}`.trim());
   refresh(shipmentId);
 }

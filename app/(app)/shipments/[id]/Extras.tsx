@@ -9,6 +9,7 @@ import { readLc, requiredDocs, checkLc, COMMON_DISCREPANCIES, PAY_TERMS } from "
 import { readBudget, suggestBudget, pnl } from "@/lib/pnl";
 import { calcImport } from "@/lib/calc";
 import { CURRENCIES, money } from "@/lib/payments";
+import type { FxTable } from "@/lib/fx";
 import { docName } from "@/lib/process";
 import { PackagesEditor, ContainersEditor, BudgetEditor } from "@/components/CargoEditors";
 import { saveParties, savePackages, saveContainers, saveBudget, saveLc, addRequiredDocs } from "../extra-actions";
@@ -18,12 +19,12 @@ type S = {
   id: string; code: string; direction: string; mode: string; incoterm: string; origin: string; destination: string; cargo: string; hsCode: string;
   etd: Date | null; cutoff: Date | null; invoiceValue: number; freight: number; insurance: number; otherCosts: number; dutyRate: number; vatRate: number; exchangeRate: number;
   paymentTerm: string; shipperId: string | null; consigneeId: string | null; docInfo: unknown; packages: unknown; containers: unknown; lc: unknown; budget: unknown;
-  documents: { name: string; received: boolean }[]; payments: { kind: string; amount: number; currency: string }[];
+  documents: { name: string; received: boolean }[]; payments: { kind: string; amount: number; currency: string; paidAt: Date | null; vndRate: number | null }[];
 };
 
 const LEVEL_ICON = { ok: "✓", warn: "!", bad: "✗" } as const;
 
-export default async function Extras({ s, owner, canEdit, lang }: { s: S; owner: string; canEdit: boolean; lang: Lang }) {
+export default async function Extras({ s, owner, canEdit, lang, fxt }: { s: S; owner: string; canEdit: boolean; lang: Lang; fxt: FxTable | null }) {
   const L = mkL(lang);
   const ids = [s.shipperId, s.consigneeId].filter(Boolean) as string[];
   const contacts: Contact[] = canEdit
@@ -45,7 +46,7 @@ export default async function Extras({ s, owner, canEdit, lang }: { s: S; owner:
   const notReceived = req.filter((r) => { const d = findDoc(r.name); return !d || !d.received; }).map((r) => r.name);
   const checks = term === "L/C" ? checkLc(lc, { etd: s.etd, origin: s.origin, destination: s.destination, invoiceValue: s.invoiceValue, invoiceCurrency: info.currency, invoiceAmount: t.amount, missingDocs: notReceived }, new Date(), lang) : [];
   const budget = readBudget(s.budget);
-  const p = pnl(budget, s.payments, s.exchangeRate);
+  const p = pnl(budget, s.payments, fxt, s.exchangeRate);
   const fx = s.exchangeRate;
   const landed = s.direction === "IMPORT" ? calcImport(s).landedCost : 0;
   const perUnit = landed && t.qty > 0 && t.sameUnit ? landed / t.qty : 0;
@@ -55,6 +56,7 @@ export default async function Extras({ s, owner, canEdit, lang }: { s: S; owner:
     return [...pref, ...rest].map((c) => <option key={c.id} value={c.id}>{c.name} · {contactKind(c.kind, lang)}</option>);
   };
   const usdOrDash = (v: number) => usd(Math.round(v * 100) / 100, lang);
+  const vndOrDash = (v: number) => vnd(v, lang);
   const otherText = (o: Record<string, number>) => Object.entries(o).map(([c, v]) => money(v, c, lang)).join(" + ");
 
   return (
@@ -207,19 +209,19 @@ export default async function Extras({ s, owner, canEdit, lang }: { s: S; owner:
 
       <div className="card" style={{ marginTop: 16 }} id="laiLo">
         <h2>{L("Lãi/lỗ của lô (dự toán so với thực tế)", "Shipment P&L (budget vs actual)")}</h2>
-        <p className="small muted" style={{ marginTop: 0 }}>{L("Thực tế lấy từ mục Công nợ: phải thu = doanh thu, phải trả = chi phí. Quy đổi VND theo tỷ giá của lô", "Actuals come from Payables & receivables: receivable = revenue, payable = cost. VND is converted at the shipment rate")}{fx > 0 ? ` (${num(fx, lang)})` : L(" (chưa nhập tỷ giá)", " (no rate entered)")}.</p>
+        <p className="small muted" style={{ marginTop: 0 }}>{L("Thực tế lấy từ mục Công nợ: phải thu = doanh thu, phải trả = chi phí. Mọi số quy về VND: khoản đã thanh toán dùng tỷ giá chốt ngày thanh toán; khoản chưa thanh toán và dự toán tạm tính theo tỷ giá tham khảo hôm nay", "Actuals come from Payables & receivables: receivable = revenue, payable = cost. Everything is in VND: paid items use the rate locked on the payment date; unpaid items and the budget use today's reference rate")}{fxt ? ` (1 USD = ${num(fxt.rates.VND, lang, 0, 0)} ₫)` : fx > 0 ? L(` (chưa lấy được tỷ giá tham khảo, USD dùng tỷ giá của lô ${num(fx, lang)})`, ` (reference rates unavailable; USD uses the shipment rate ${num(fx, lang)})`) : L(" (chưa có tỷ giá)", " (no rate)")}.{p.lockedCount > 0 && L(` ${p.lockedCount} khoản đã chốt tỷ giá.`, ` ${p.lockedCount} item(s) at locked rates.`)}</p>
         <div style={{ overflowX: "auto" }}>
           <table className="t">
             <thead><tr><th></th><th className="num">{L("Dự toán", "Budget")}</th><th className="num">{L("Thực tế", "Actual")}</th><th className="num">{L("Chênh lệch", "Variance")}</th></tr></thead>
             <tbody>
-              <tr><td>{L("Doanh thu", "Revenue")}</td><td className="num">{usdOrDash(p.estRev.usd)}</td><td className="num">{usdOrDash(p.actRev.usd)}</td><td className="num">{usdOrDash(p.actRev.usd - p.estRev.usd)}</td></tr>
-              <tr><td>{L("Chi phí", "Cost")}</td><td className="num">{usdOrDash(p.estCost.usd)}</td><td className="num">{usdOrDash(p.actCost.usd)}</td><td className="num"><span className={p.costVariance > 0.005 ? "badge bad" : undefined}>{usdOrDash(p.costVariance)}</span></td></tr>
-              <tr className="total"><td>{L("Lãi gộp", "Gross profit")}</td><td className="num">{usdOrDash(p.estProfit)}{p.estMargin != null && <div className="small muted">{num(p.estMargin, lang, 1)}%</div>}</td><td className="num"><span className={`badge ${p.actProfit < 0 ? "bad" : "ok"}`}>{usdOrDash(p.actProfit)}</span>{p.actMargin != null && <div className="small muted">{num(p.actMargin, lang, 1)}%</div>}</td><td className="num">{usdOrDash(p.actProfit - p.estProfit)}</td></tr>
+              <tr><td>{L("Doanh thu", "Revenue")}</td><td className="num">{vndOrDash(p.estRev.vnd)}</td><td className="num">{vndOrDash(p.actRev.vnd)}</td><td className="num">{vndOrDash(p.actRev.vnd - p.estRev.vnd)}</td></tr>
+              <tr><td>{L("Chi phí", "Cost")}</td><td className="num">{vndOrDash(p.estCost.vnd)}</td><td className="num">{vndOrDash(p.actCost.vnd)}</td><td className="num"><span className={p.costVariance > 0.5 ? "badge bad" : undefined}>{vndOrDash(p.costVariance)}</span></td></tr>
+              <tr className="total"><td>{L("Lãi gộp", "Gross profit")}</td><td className="num">{vndOrDash(p.estProfit)}{p.estMargin != null && <div className="small muted">{num(p.estMargin, lang, 1)}%</div>}</td><td className="num"><span className={`badge ${p.actProfit < 0 ? "bad" : "ok"}`}>{vndOrDash(p.actProfit)}</span>{p.actMargin != null && <div className="small muted">{num(p.actMargin, lang, 1)}%</div>}</td><td className="num">{vndOrDash(p.actProfit - p.estProfit)}</td></tr>
             </tbody>
           </table>
         </div>
         {p.unconverted && <p className="small"><span className="badge warn">{L("Có khoản bằng ngoại tệ khác chưa quy đổi", "Some amounts in other currencies are not converted")}</span> {[["estRev", L("DT dự toán", "Budget rev.")], ["estCost", L("CP dự toán", "Budget cost")], ["actRev", L("DT thực tế", "Actual rev.")], ["actCost", L("CP thực tế", "Actual cost")]].map(([k, lbl]) => { const o = (p as unknown as Record<string, { other: Record<string, number> }>)[k].other; return Object.keys(o).length ? <span key={k} className="small">{lbl}: {otherText(o)}. </span> : null; })}</p>}
-        {s.direction === "IMPORT" && p.actRev.usd === 0 && <p className="small muted">{L("Hàng nhập để bán: thêm khoản “Phải thu” (tiền bán hàng) hoặc dòng doanh thu dự toán để xem lãi gộp. Nếu chỉ theo dõi chi phí, xem cột Chi phí.", "Imports for resale: add a receivable (sales) or a budget revenue line to see gross profit. If you only track costs, read the Cost row.")}</p>}
+        {s.direction === "IMPORT" && p.actRev.vnd === 0 && <p className="small muted">{L("Hàng nhập để bán: thêm khoản “Phải thu” (tiền bán hàng) hoặc dòng doanh thu dự toán để xem lãi gộp. Nếu chỉ theo dõi chi phí, xem cột Chi phí.", "Imports for resale: add a receivable (sales) or a budget revenue line to see gross profit. If you only track costs, read the Cost row.")}</p>}
         {canEdit && (
           <details style={{ marginTop: 8 }}>
             <summary>{L("Sửa dự toán", "Edit budget")}{budget.length === 0 && L(" (gợi ý từ chi phí đã nhập)", " (suggested from entered costs)")}</summary>

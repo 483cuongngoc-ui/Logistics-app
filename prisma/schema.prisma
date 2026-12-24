@@ -105,6 +105,9 @@ model Payment {
   method      String    @default("") // T/T, L/C, D/P, D/A, tiền mặt…
   dueDate     DateTime?
   paidAt      DateTime?
+  vndRate     Float? // tỷ giá quy đổi 1 đơn vị tiền → VND, chốt khi thanh toán
+  rateSource  String    @default("") // AUTO (tỷ giá tham khảo tự động) | MANUAL (người dùng nhập, VD tỷ giá ngân hàng)
+  rateAt      DateTime? // thời điểm lấy tỷ giá tự động
   createdAt   DateTime  @default(now())
 
   @@index([userEmail])

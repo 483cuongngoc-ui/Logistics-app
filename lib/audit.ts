@@ -27,6 +27,7 @@ const A: Record<string, [string, string]> = {
   pay_add: ["Thêm khoản công nợ", "Added payment item"],
   pay_paid: ["Đánh dấu đã thanh toán", "Marked as paid"],
   pay_unpaid: ["Bỏ đánh dấu thanh toán", "Marked as unpaid"],
+  pay_rate: ["Sửa tỷ giá quy đổi VND", "Changed VND conversion rate"],
   pay_delete: ["Xóa khoản công nợ", "Deleted payment item"],
   event_add: ["Thêm sự kiện hành trình", "Added tracking event"],
   event_delete: ["Xóa sự kiện hành trình", "Deleted tracking event"],

@@ -96,6 +96,7 @@ export async function restoreBackup(f: FormData) {
           create: arr(s.payments).slice(0, 500).map((p) => ({
             userEmail: email, kind: p.kind === "RECEIVABLE" ? "RECEIVABLE" : "PAYABLE", party: S(p.party, 120), description: S(p.description, 200),
             amount: N(p.amount), currency: S(p.currency, 3) || "USD", method: S(p.method, 20), dueDate: D(p.dueDate), paidAt: D(p.paidAt),
+            vndRate: D(p.paidAt) && N(p.vndRate) > 0 ? N(p.vndRate) : null, rateSource: ["AUTO", "MANUAL"].includes(S(p.rateSource, 6)) ? S(p.rateSource, 6) : "", rateAt: D(p.rateAt),
           })),
         },
         events: { create: arr(s.events).slice(0, 500).flatMap((e) => { const at = D(e.at); return at ? [{ at, location: S(e.location, 120), description: S(e.description, 300) || "—", createdBy: S(e.createdBy, 200) || email }] : []; }) },

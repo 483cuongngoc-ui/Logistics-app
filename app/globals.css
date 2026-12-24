@@ -216,3 +216,8 @@ mark{background:#fde68a;color:inherit;padding:0 1px;border-radius:2px}
 @media print{.paper-scroll{overflow:visible}}
 .fx-result{margin:14px 0 2px;padding:12px 14px;border-radius:10px;background:#eef3f9;display:flex;flex-wrap:wrap;gap:6px;align-items:baseline}
 .fx-result b{font-size:24px;color:var(--primary);word-break:break-all}
+.payact { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.payact input { width: auto; flex: 0 1 120px; min-width: 0; margin: 0; padding: 4px 6px; }
+.payact input[type=date] { flex: 0 1 140px; }
+.payrate summary { cursor: pointer; }
+.payrate { max-width: 220px; }
